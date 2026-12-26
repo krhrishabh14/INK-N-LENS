@@ -14,10 +14,34 @@ from sarvamai import SarvamAI
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
-SARVAM_API_KEY = os.getenv("SARVAM_API_KEY", "")
 BASE_URL = "https://api.sarvam.ai"
 MAX_TTS_CHARS = 490  # Safe margin under the 500-char bulbul:v4-pro limit (tags included)
 MAX_TTS_SEGMENTS = 10  # Well below bulbul:v4-pro's 24-segment limit per request
+MAX_TTS_CONCURRENCY = 3
+MAX_STORY_INPUT_CHARS = 12000
+
+STORY_MODES = {
+    "story_and_quiz": {
+        "label": "Story + Quiz",
+        "style": "a vivid 150-word spoken-word story",
+        "include_quiz": True,
+    },
+    "cinematic": {
+        "label": "Cinematic + Quiz",
+        "style": "a dramatic, sensory 180-word cinematic scene with crisp imagery and rhythm",
+        "include_quiz": True,
+    },
+    "eli5": {
+        "label": "Simple & Clear + Quiz",
+        "style": "a warm, crystal-clear 140-word story easy enough for a 10-year-old to grasp immediately",
+        "include_quiz": True,
+    },
+    "story_only": {
+        "label": "Story Only",
+        "style": "a richly crafted 220-word narrative retelling with clear pacing and memorable imagery",
+        "include_quiz": False,
+    },
+}
 
 LANGUAGE_NAMES = {
     "en-IN": "English",
@@ -66,6 +90,32 @@ def _clean_llm_output(text: str) -> str:
   return text.strip()
 
 
+def _split_oversized_sentence(sentence: str, max_len: int) -> list[str]:
+  """Splits a single overly long sentence on whitespace/punctuation without losing text."""
+  if len(sentence) <= max_len:
+    return [sentence]
+  parts: list[str] = []
+  words = sentence.split()
+  cur = ""
+  for word in words:
+    if len(word) > max_len:
+      if cur:
+        parts.append(cur)
+        cur = ""
+      for i in range(0, len(word), max_len):
+        parts.append(word[i : i + max_len])
+      continue
+    cand = f"{cur} {word}".strip() if cur else word
+    if len(cand) <= max_len:
+      cur = cand
+    else:
+      parts.append(cur)
+      cur = word
+  if cur:
+    parts.append(cur)
+  return parts
+
+
 def _split_text_for_bulbul(
     text: str,
     max_len: int = MAX_TTS_CHARS,
@@ -73,13 +123,17 @@ def _split_text_for_bulbul(
 ) -> list[str]:
   """
     Splits text into chunks <= max_len characters AND <= max_segments sentences,
-    carrying over any active emotion tag to the next chunk.
+    carrying over any active emotion tag to the next chunk and never dropping text.
     """
-  sentences = [
+  raw_sentences = [
       s.strip()
       for s in re.split(r"(?<=[.!?।])\s+|\n+", text.strip())
       if s.strip()
   ]
+  sentences: list[str] = []
+  for s in raw_sentences:
+    sentences.extend(_split_oversized_sentence(s, max_len - 16 if max_len > 32 else max_len))
+
   chunks: list[str] = []
   current = ""
   current_segments = 0
@@ -118,6 +172,52 @@ def _split_text_for_bulbul(
   return chunks
 
 
+def _extract_json_object(raw: str) -> dict | None:
+  """Extracts the first valid JSON object from LLM text, even with fences or prose."""
+  cleaned = re.sub(
+      r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.IGNORECASE
+  ).strip()
+  candidates = [cleaned]
+  start = cleaned.find("{")
+  end = cleaned.rfind("}")
+  if start != -1 and end > start:
+    candidates.append(cleaned[start : end + 1])
+
+  for cand in candidates:
+    try:
+      parsed = json.loads(cand)
+      if isinstance(parsed, dict):
+        return parsed
+    except json.JSONDecodeError:
+      continue
+  return None
+
+
+def _normalize_quiz(raw_quiz: object) -> list[dict]:
+  """Keep only well-formed quiz cards so the frontend never hits broken options."""
+  if not isinstance(raw_quiz, list):
+    return []
+  normalized: list[dict] = []
+  for item in raw_quiz:
+    if not isinstance(item, dict):
+      continue
+    question = str(item.get("question") or "").strip()
+    options_raw = item.get("options")
+    options = [str(o).strip() for o in options_raw if str(o).strip()] if isinstance(options_raw, list) else []
+    answer = str(item.get("answer") or "").strip()
+    explanation = str(item.get("explanation") or "").strip()
+    if question and len(options) >= 2:
+      if answer not in options:
+        answer = options[0]
+      normalized.append({
+          "question": question,
+          "options": options,
+          "answer": answer,
+          "explanation": explanation,
+      })
+  return normalized
+
+
 def _merge_wav_bytes(wav_parts: list[bytes]) -> bytes:
   """
     Merges multiple WAV byte chunks into a single valid WAV file.
@@ -140,7 +240,7 @@ def _merge_wav_bytes(wav_parts: list[bytes]) -> bytes:
 class SarvamClient:
 
   def __init__(self, api_key: str | None = None):
-    self.api_key = api_key or SARVAM_API_KEY
+    self.api_key = (api_key or os.getenv("SARVAM_API_KEY", "")).strip()
     if not self.api_key:
       raise ValueError("SARVAM_API_KEY is missing. Set it in your .env file.")
     self.headers = {
@@ -151,105 +251,137 @@ class SarvamClient:
         api_subscription_key=self.api_key,
         timeout=90,
     )
+    self._http_client: httpx.AsyncClient | None = None
+
+  def _get_http_client(self) -> httpx.AsyncClient:
+    if self._http_client is None or self._http_client.is_closed:
+      self._http_client = httpx.AsyncClient(
+          timeout=90.0,
+          limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
+      )
+    return self._http_client
+
+  async def aclose(self) -> None:
+    if self._http_client is not None and not self._http_client.is_closed:
+      await self._http_client.aclose()
+      self._http_client = None
+
+  @staticmethod
+  def _extract_pdf_sync(file_bytes: bytes) -> str:
+    reader = PdfReader(io.BytesIO(file_bytes))
+    pages = [page.extract_text() or "" for page in reader.pages]
+    return "\n\n".join(p.strip() for p in pages if p.strip())
 
   async def extract_document_text(self, file_bytes: bytes, filename: str) -> str:
     """
-        Extracts clean text from uploaded PDF, TXT, or MD files locally.
+        Extracts clean text from uploaded PDF, TXT, or MD files locally
+        without blocking the event loop.
         """
     lower = (filename or "").lower()
 
     if lower.endswith((".txt", ".md")):
-      return file_bytes.decode("utf-8", errors="ignore").strip()
+      text = file_bytes.decode("utf-8", errors="ignore").strip()
+      if not text:
+        raise ValueError("The uploaded text file appears to be empty.")
+      return text[:MAX_STORY_INPUT_CHARS].strip()
 
     if lower.endswith(".pdf"):
-      reader = PdfReader(io.BytesIO(file_bytes))
-      pages = [page.extract_text() or "" for page in reader.pages]
-      text = "\n\n".join(p.strip() for p in pages if p.strip())
+      text = await asyncio.to_thread(self._extract_pdf_sync, file_bytes)
       if not text:
         raise ValueError(
             "Could not extract readable text from this PDF (it may be scanned)."
         )
-      return text[:6000].strip()
+      return text[:MAX_STORY_INPUT_CHARS].strip()
 
     raise ValueError(f"Unsupported file type: {filename}")
 
   async def reimagine_story(
-      self, text: str, language_code: str = "en-IN"
+      self,
+      text: str,
+      language_code: str = "en-IN",
+      mode: str = "story_and_quiz",
   ) -> dict:
     """
-        Calls Sarvam 105B to rewrite dense text into a cinematic story + 3 structured MCQ quiz cards
-        in the requested language. Retries once automatically if the model returns empty/invalid output.
+        Calls Sarvam 105B to rewrite dense text into a styled story (+ optional 3 structured
+        MCQ quiz cards) in the requested language. Retries once automatically on empty/invalid output.
         """
     lang_name = LANGUAGE_NAMES.get(language_code, "English")
-    prompt = (
-        f"Rewrite the passage below as a vivid 150-word spoken-word story in {lang_name}, "
-        f"and create 3 multiple-choice active-recall quiz questions based on it in {lang_name}.\n\n"
-        "Respond with ONLY valid JSON in this exact format (no Markdown code fences, no extra text):\n"
-        "{\n"
-        '  "story": "The vivid spoken-word story as plain text...",\n'
-        '  "quiz": [\n'
-        "    {\n"
-        '      "question": "Question text?",\n'
-        '      "options": ["Option A", "Option B", "Option C", "Option D"],\n'
-        '      "answer": "Option A",\n'
-        '      "explanation": "Brief 1-sentence explanation."\n'
-        "    }\n"
-        "  ]\n"
-        "}\n\n"
-        f"Passage:\n{text}"
-    )
+    mode_cfg = STORY_MODES.get(mode, STORY_MODES["story_and_quiz"])
+    include_quiz = mode_cfg["include_quiz"]
+    clipped_text = text.strip()[:MAX_STORY_INPUT_CHARS]
+
+    if include_quiz:
+      prompt = (
+          f"Rewrite the passage below as {mode_cfg['style']} in {lang_name}, "
+          f"and create 3 multiple-choice active-recall quiz questions based on it in {lang_name}.\n\n"
+          "Respond with ONLY valid JSON in this exact format (no Markdown code fences, no extra text):\n"
+          "{\n"
+          '  "story": "The vivid spoken-word story as plain text...",\n'
+          '  "quiz": [\n'
+          "    {\n"
+          '      "question": "Question text?",\n'
+          '      "options": ["Option A", "Option B", "Option C", "Option D"],\n'
+          '      "answer": "Option A",\n'
+          '      "explanation": "Brief 1-sentence explanation."\n'
+          "    }\n"
+          "  ]\n"
+          "}\n\n"
+          f"Passage:\n{clipped_text}"
+      )
+    else:
+      prompt = (
+          f"Rewrite the passage below as {mode_cfg['style']} in {lang_name}.\n\n"
+          "Respond with ONLY valid JSON in this exact format (no Markdown code fences, no extra text):\n"
+          "{\n"
+          '  "story": "The crafted story as plain text (use blank lines between paragraphs)...",\n'
+          '  "quiz": []\n'
+          "}\n\n"
+          f"Passage:\n{clipped_text}"
+      )
+
     payload = {
         "model": "sarvam-105b",
         "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0.6,
+        "temperature": 0.65 if mode == "cinematic" else 0.6,
         "max_tokens": 8192,
         "reasoning_effort": "low",
     }
-    async with httpx.AsyncClient(timeout=90.0) as client:
-      last_finish_reason = None
-      for attempt in range(2):
-        resp = await client.post(
-            f"{BASE_URL}/v1/chat/completions",
-            headers=self.headers,
-            json=payload,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        choice = data["choices"][0]
-        msg = choice["message"]
-        last_finish_reason = choice.get("finish_reason")
-        print(
-            f"[Sarvam 105B debug] attempt={attempt + 1} lang={language_code} "
-            f"keys={list(msg.keys())} finish_reason={last_finish_reason}"
-        )
-
-        raw = _clean_llm_output(msg.get("content") or "")
-        if not raw:
-          continue
-
-        # Strip optional ```json ... ``` fences if the model adds them
-        cleaned = re.sub(
-            r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE
-        ).strip()
-        try:
-          parsed = json.loads(cleaned)
-          if isinstance(parsed, dict) and parsed.get("story"):
-            return {
-                "story": parsed["story"].strip(),
-                "quiz": (
-                    parsed.get("quiz", [])
-                    if isinstance(parsed.get("quiz"), list)
-                    else []
-                ),
-            }
-        except json.JSONDecodeError:
-          if attempt == 1:
-            return {"story": raw, "quiz": []}
-
-      raise ValueError(
-          "Sarvam 105B returned empty final content "
-          f"(finish_reason={last_finish_reason})."
+    client = self._get_http_client()
+    last_finish_reason = None
+    for attempt in range(2):
+      resp = await client.post(
+          f"{BASE_URL}/v1/chat/completions",
+          headers=self.headers,
+          json=payload,
       )
+      resp.raise_for_status()
+      data = resp.json()
+      choice = data["choices"][0]
+      msg = choice["message"]
+      last_finish_reason = choice.get("finish_reason")
+      print(
+          f"[Sarvam 105B debug] attempt={attempt + 1} lang={language_code} "
+          f"mode={mode} finish_reason={last_finish_reason}"
+      )
+
+      raw = _clean_llm_output(msg.get("content") or "")
+      if not raw:
+        continue
+
+      parsed = _extract_json_object(raw)
+      if parsed and isinstance(parsed.get("story"), str) and parsed["story"].strip():
+        return {
+            "story": parsed["story"].strip(),
+            "quiz": _normalize_quiz(parsed.get("quiz")) if include_quiz else [],
+        }
+
+      if attempt == 1:
+        return {"story": raw, "quiz": []}
+
+    raise ValueError(
+        "Sarvam 105B returned empty final content "
+        f"(finish_reason={last_finish_reason})."
+    )
 
   def _synthesize_chunk_sync(
       self,
@@ -283,8 +415,8 @@ class SarvamClient:
   ) -> bytes:
     """
         Calls Bulbul v4 Pro via the sarvamai SDK.
-        Automatically splits text over 490 chars or 10 segments into chunks
-        and merges the resulting WAV audio.
+        Splits text over 490 chars or 10 segments, synthesizes chunks concurrently
+        (bounded to MAX_TTS_CONCURRENCY), and merges WAV audio in exact order.
         """
     chunks = _split_text_for_bulbul(text)
     if not chunks:
@@ -293,15 +425,17 @@ class SarvamClient:
     resolved_speaker = speaker or DEFAULT_SPEAKERS.get(
         language_code, "shubh_en_narration"
     )
-    wav_parts: list[bytes] = []
-    for chunk in chunks:
-      wav_bytes = await asyncio.to_thread(
-          self._synthesize_chunk_sync,
-          chunk,
-          language_code,
-          resolved_speaker,
-          pace,
-      )
-      wav_parts.append(wav_bytes)
+    sem = asyncio.Semaphore(MAX_TTS_CONCURRENCY)
 
-    return _merge_wav_bytes(wav_parts)
+    async def _run(chunk: str) -> bytes:
+      async with sem:
+        return await asyncio.to_thread(
+            self._synthesize_chunk_sync,
+            chunk,
+            language_code,
+            resolved_speaker,
+            pace,
+        )
+
+    wav_parts = await asyncio.gather(*(_run(c) for c in chunks))
+    return _merge_wav_bytes(list(wav_parts))

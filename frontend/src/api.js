@@ -2,13 +2,26 @@ export const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://ink-n-len
   .trim()
   .replace(/\/+$/, "");
 
-export async function api(path, body) {
+export async function api(path, body, { timeoutMs = 120000 } = {}) {
   const isForm = body instanceof FormData;
-  const res = await fetch(API_BASE + path, body === undefined ? undefined : {
-    method: "POST",
-    headers: isForm ? undefined : { "Content-Type": "application/json" },
-    body: isForm ? body : JSON.stringify(body),
-  });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  let res;
+  try {
+    res = await fetch(API_BASE + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: body === undefined || isForm ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error("The request timed out. The model may be busy — please try again.");
+    }
+    throw new Error("Cannot reach the backend API. Check that the server is running and try again.");
+  } finally {
+    clearTimeout(timer);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = typeof data.detail === "string"
@@ -24,16 +37,36 @@ export async function api(path, body) {
 export async function checkHealth() {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
+  const started = performance.now();
   try {
     const res = await fetch(`${API_BASE}/health`, { signal: ctrl.signal });
-    if (!res.ok) return false;
+    if (!res.ok) return { ok: false, latencyMs: null, info: null };
     const data = await res.json().catch(() => ({}));
-    return data.status === "ok" || res.ok;
+    return {
+      ok: data.status === "ok" || res.ok,
+      latencyMs: Math.round(performance.now() - started),
+      info: data,
+    };
   } catch {
-    return false;
+    return { ok: false, latencyMs: null, info: null };
   } finally {
     clearTimeout(timer);
   }
+}
+
+export function loadStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
 }
 
 export const form = (fields) => {

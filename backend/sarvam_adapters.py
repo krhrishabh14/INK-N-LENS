@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import functools
 import io
 import mimetypes
@@ -16,17 +17,48 @@ from sarvamai import SarvamAI
 from sarvamai.core.api_error import ApiError
 
 try:
-    from backend.sarvam_client import DEFAULT_SPEAKERS, _clean_llm_output, _merge_wav_bytes, _split_text_for_bulbul
+    from backend.sarvam_client import (
+        DEFAULT_SPEAKERS,
+        LANGUAGE_NAMES,
+        STORY_MODES,
+        _clean_llm_output,
+        _merge_wav_bytes,
+        _split_text_for_bulbul,
+    )
 except ModuleNotFoundError:
-    from sarvam_client import DEFAULT_SPEAKERS, _clean_llm_output, _merge_wav_bytes, _split_text_for_bulbul
+    from sarvam_client import (
+        DEFAULT_SPEAKERS,
+        LANGUAGE_NAMES,
+        STORY_MODES,
+        _clean_llm_output,
+        _merge_wav_bytes,
+        _split_text_for_bulbul,
+    )
 
 router = APIRouter(prefix="/sarvam", tags=["sarvam-suite"])
 MAX_UPLOAD = 25 * 1024 * 1024
+MAX_BULBUL_WORKERS = 3
+
+
+def _format_api_error(body: object) -> str:
+    """Turn Sarvam SDK error bodies into readable messages."""
+    if isinstance(body, dict):
+        err = body.get("error")
+        if isinstance(err, dict):
+            msg = err.get("message") or err.get("detail")
+            if msg:
+                return str(msg)
+        for key in ("detail", "message", "error"):
+            val = body.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+    text = str(body or "").strip()
+    return text or "Upstream request failed."
 
 
 @functools.lru_cache(maxsize=1)
 def client() -> SarvamAI:
-    key = os.getenv("SARVAM_API_KEY", "")
+    key = os.getenv("SARVAM_API_KEY", "").strip()
     if not key:
         raise HTTPException(503, "SARVAM_API_KEY is not set on the server.")
     return SarvamAI(api_subscription_key=key, timeout=90)
@@ -41,19 +73,35 @@ def safe(fn):
         except HTTPException:
             raise
         except ApiError as exc:
-            raise HTTPException(exc.status_code or 502, f"Sarvam: {exc.body}") from exc
+            raise HTTPException(exc.status_code or 502, f"Sarvam: {_format_api_error(exc.body)}") from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(502, f"Upstream network error: {exc}") from exc
         except Exception as exc:
             raise HTTPException(502, f"{type(exc).__name__}: {exc}") from exc
     return wrapper
 
 
 def read_upload(file: UploadFile) -> tuple[str, bytes, str]:
+    file.file.seek(0)
     data = file.file.read(MAX_UPLOAD + 1)
+    if not data:
+        raise HTTPException(400, "Uploaded file is empty.")
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "File is larger than 25 MB.")
     name = file.filename or "upload.bin"
     ctype = (file.content_type or mimetypes.guess_type(name)[0] or "application/octet-stream")
     return name, data, ctype.split(";")[0]
+
+
+@router.get("/config")
+def config():
+    return {
+        "max_upload_mb": MAX_UPLOAD // (1024 * 1024),
+        "story_languages": list(LANGUAGE_NAMES.keys()),
+        "voice_languages": list(DEFAULT_SPEAKERS.keys()),
+        "default_speakers": DEFAULT_SPEAKERS,
+        "modes": [{"id": k, "label": v["label"]} for k, v in STORY_MODES.items()],
+    }
 
 
 def ask(model: str, messages: list[dict], v2: bool = False) -> str:
@@ -129,6 +177,7 @@ class SpeakIn(BaseModel):
     text: str = Field(min_length=1, max_length=2500)
     language: str = "en-IN"
     speaker: Optional[str] = None
+    pace: float = Field(default=1.0, ge=0.5, le=2.0)
 
 
 @router.post("/bulbul")
@@ -141,14 +190,34 @@ def bulbul(body: SpeakIn):
             f"Bulbul TTS is not supported for '{body.language}'. Supported languages: {supported}",
         )
     speaker = body.speaker or DEFAULT_SPEAKERS[body.language]
-    parts = []
-    for chunk in _split_text_for_bulbul(body.text):
+    text_chunks = _split_text_for_bulbul(body.text)
+    if not text_chunks:
+        raise HTTPException(400, "No text provided for speech synthesis.")
+
+    def _synth(chunk: str) -> bytes:
         res = client().text_to_speech.convert(
-            text=chunk, language_code=body.language, model="bulbul:v4-flash",
-            speaker=speaker, output_audio_codec="wav",
+            text=chunk,
+            language_code=body.language,
+            model="bulbul:v4-flash",
+            speaker=speaker,
+            pace=body.pace,
+            output_audio_codec="wav",
         )
-        parts.append(base64.b64decode(res.audios[0]))
-    return {"audio": base64.b64encode(_merge_wav_bytes(parts)).decode(), "speaker": speaker, "language": body.language}
+        return base64.b64decode(res.audios[0])
+
+    if len(text_chunks) == 1:
+        parts = [_synth(text_chunks[0])]
+    else:
+        with ThreadPoolExecutor(max_workers=min(MAX_BULBUL_WORKERS, len(text_chunks))) as pool:
+            parts = list(pool.map(_synth, text_chunks))
+
+    return {
+        "audio": base64.b64encode(_merge_wav_bytes(parts)).decode(),
+        "speaker": speaker,
+        "language": body.language,
+        "pace": body.pace,
+        "chunks": len(parts),
+    }
 
 
 # 6. Dictate -----------------------------------------------------------------
@@ -167,14 +236,41 @@ class TextIn(BaseModel):
 
 
 def chunks(text: str, size: int = 1900) -> list[str]:
-    out, cur = [], ""
-    for word in text.split(" "):
-        if cur and len(cur) + len(word) + 1 > size:
+    """Split text into <= size chunks while preserving paragraph breaks."""
+    paragraphs = text.split("\n\n")
+    out: list[str] = []
+    cur = ""
+    for para in paragraphs:
+        para = para.strip()
+        if not para:
+            continue
+        candidate = f"{cur}\n\n{para}" if cur else para
+        if len(candidate) <= size:
+            cur = candidate
+            continue
+        if cur:
             out.append(cur)
-            cur = word
-        else:
-            cur = f"{cur} {word}" if cur else word
-    return out + ([cur] if cur else [])
+            cur = ""
+        if len(para) <= size:
+            cur = para
+            continue
+        for word in para.split(" "):
+            if len(word) > size:
+                if cur:
+                    out.append(cur)
+                    cur = ""
+                for i in range(0, len(word), size):
+                    out.append(word[i : i + size])
+                continue
+            wcand = f"{cur} {word}" if cur else word
+            if len(wcand) <= size:
+                cur = wcand
+            else:
+                out.append(cur)
+                cur = word
+    if cur:
+        out.append(cur)
+    return out
 
 
 @router.post("/translate")
@@ -187,7 +283,7 @@ def translate(body: TextIn):
         ).translated_text
         for c in chunks(body.text)
     ]
-    return {"text": " ".join(parts)}
+    return {"text": "\n\n".join(parts)}
 
 
 @router.post("/transliterate")

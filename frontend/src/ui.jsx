@@ -1,6 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { copyToClipboard, countWords, downloadText, formatBytes, formatTime, toWav } from "./api.js";
 import { Icon } from "./icons.jsx";
+
+export const STORY_MODES = [
+  ["story_and_quiz", "Story + Quiz"],
+  ["cinematic", "Cinematic + Quiz"],
+  ["eli5", "Simple & Clear + Quiz"],
+  ["story_only", "Story Only"],
+];
 
 /** All 11 languages supported by Bulbul TTS & core Sarvam APIs. */
 export const LANGS = [
@@ -154,6 +161,102 @@ export const Area = ({ label, value, onChange, rows = 4, placeholder = "", onKey
   </label>
 );
 
+export const RangeSlider = ({ label, value, onChange, min = 0.75, max = 1.5, step = 0.05, suffix = "×" }) => (
+  <label className="field">
+    <div className="field-label-row">
+      <span>{label}</span>
+      <span className="char-counter">{Number(value).toFixed(2).replace(/\.00$/, ".0")}{suffix}</span>
+    </div>
+    <input
+      type="range"
+      className="range-slider"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(e) => onChange(parseFloat(e.target.value))}
+    />
+  </label>
+);
+
+/** Gliding pill tabs with smooth ResizeObserver-backed indicator. */
+export function SlidingTabs({ items, value, onChange, className = "", tabClassName = "seg-tab", ariaLabel }) {
+  const wrapRef = useRef(null);
+  const btnRefs = useRef(new Map());
+  const [indicator, setIndicator] = useState({ left: 0, top: 0, width: 0, height: 0, ready: false });
+
+  const measure = useCallback(() => {
+    const el = btnRefs.current.get(value);
+    const wrap = wrapRef.current;
+    if (!el || !wrap) return;
+    setIndicator({
+      left: el.offsetLeft,
+      top: el.offsetTop,
+      width: el.offsetWidth,
+      height: el.offsetHeight,
+      ready: true,
+    });
+  }, [value]);
+
+  useLayoutEffect(() => {
+    measure();
+  }, [measure, items.length]);
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap || typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, [measure]);
+
+  const onKeyDown = (e, idx) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const delta = e.key === "ArrowRight" ? 1 : -1;
+    const nextIdx = (idx + delta + items.length) % items.length;
+    const nextId = items[nextIdx][0];
+    onChange(nextId);
+    btnRefs.current.get(nextId)?.focus();
+  };
+
+  return (
+    <div ref={wrapRef} className={`sliding-tabs ${className}`} role="tablist" aria-label={ariaLabel}>
+      <span
+        className={`tab-glide ${indicator.ready ? "ready" : ""}`}
+        aria-hidden="true"
+        style={{
+          width: indicator.width,
+          height: indicator.height,
+          transform: `translate3d(${indicator.left}px, ${indicator.top}px, 0)`,
+        }}
+      />
+      {items.map(([id, label, count], idx) => (
+        <button
+          key={id}
+          ref={(node) => {
+            if (node) btnRefs.current.set(id, node);
+            else btnRefs.current.delete(id);
+          }}
+          type="button"
+          role="tab"
+          aria-selected={value === id}
+          tabIndex={value === id ? 0 : -1}
+          className={value === id ? `${tabClassName} on` : tabClassName}
+          onClick={() => onChange(id)}
+          onKeyDown={(e) => onKeyDown(e, idx)}
+        >
+          <span>{label}</span>
+          {typeof count === "number" && <span className="tab-count">{count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Shared busy/error handling for every tool. */
 export function useTask() {
   const [busy, setBusy] = useState(false);
@@ -167,29 +270,37 @@ export function useTask() {
     setBusy(true); setError("");
     try { await fn(); } catch (e) { setError(e?.message || "Something went wrong."); } finally { setBusy(false); }
   };
-  return { busy, error, setError, run, alive: () => alive.current };
+  return { busy, error, setError, clearError: () => setError(""), run, alive: () => alive.current };
 }
 
-export const ErrorAlert = ({ message }) => message ? (
+export const ErrorAlert = ({ message, onDismiss }) => message ? (
   <div className="error-box wide" role="alert">
     <Icon name="alert" size={16} />
-    <span>{message}</span>
+    <span className="error-msg">{message}</span>
+    {onDismiss && (
+      <button type="button" className="error-dismiss" onClick={onDismiss} aria-label="Dismiss error">
+        <Icon name="x" size={14} />
+      </button>
+    )}
   </div>
 ) : null;
 
-export const Run = ({ task, onClick, disabled, children, icon }) => (
+export const Run = ({ task, onClick, disabled, children, icon, busyLabel }) => (
   <div className="wide">
-    <button className="run" type="button" disabled={task.busy || disabled} onClick={() => task.run(onClick)}>
+    <button className={`run ${task.busy ? "is-busy" : ""}`} type="button" disabled={task.busy || disabled} onClick={() => task.run(onClick)}>
       {task.busy ? (
-        <span className="dots" aria-label="Working"><i /><i /><i /></span>
+        <span className="run-busy-content" aria-label={busyLabel || "Working"}>
+          <span className="dots"><i /><i /><i /></span>
+          {busyLabel && <span>{busyLabel}</span>}
+        </span>
       ) : (
-        <>
+        <span className="run-idle-content">
           {icon && <Icon name={icon} size={16} />}
           <span>{children}</span>
-        </>
+        </span>
       )}
     </button>
-    <ErrorAlert message={task.error} />
+    <ErrorAlert message={task.error} onDismiss={task.clearError} />
   </div>
 );
 
@@ -396,9 +507,26 @@ export function AudioPicker({ file, onFile, maxSeconds = MAX_REC_SECONDS }) {
   );
 }
 
-export const Toast = ({ message }) => message ? (
-  <div className="toast" role="status" aria-live="polite">
-    <Icon name="check" size={15} />
-    <span>{message}</span>
-  </div>
-) : null;
+export function Toast({ message }) {
+  const [rendered, setRendered] = useState(message);
+  const [open, setOpen] = useState(Boolean(message));
+
+  useEffect(() => {
+    if (message) {
+      setRendered(message);
+      const raf = requestAnimationFrame(() => setOpen(true));
+      return () => cancelAnimationFrame(raf);
+    }
+    setOpen(false);
+    const t = setTimeout(() => setRendered(""), 260);
+    return () => clearTimeout(t);
+  }, [message]);
+
+  if (!rendered) return null;
+  return (
+    <div className={`toast ${open ? "is-open" : ""}`} role="status" aria-live="polite">
+      <Icon name="check" size={15} />
+      <span>{rendered}</span>
+    </div>
+  );
+}

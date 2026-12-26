@@ -1,24 +1,79 @@
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 import inspect
 import os
-import uuid
 from pathlib import Path
+import re
+import time
 from typing import Any, Optional, cast
+import uuid
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
+import httpx
 from pydantic import BaseModel, Field
 
 try:
-    from backend.sarvam_adapters import router as sarvam_router
-    from backend.sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, SarvamClient
+    from backend.sarvam_adapters import MAX_UPLOAD, router as sarvam_router
+    from backend.sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, STORY_MODES, SarvamClient
 except ModuleNotFoundError:
-    from sarvam_adapters import router as sarvam_router
-    from sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, SarvamClient
+    from sarvam_adapters import MAX_UPLOAD, router as sarvam_router
+    from sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, STORY_MODES, SarvamClient
 
-app = FastAPI(title="Ink n Lens API", version="1.0.0")
+BASE_DIR = Path(__file__).resolve().parent
+AUDIO_DIR = BASE_DIR / "generated_audio"
+AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+MAX_AUDIO_FILES = 40
+AUDIO_MAX_AGE_SECONDS = 24 * 60 * 60
+SAFE_FILENAME_RE = re.compile(r"[^a-zA-Z0-9._-]")
+
+_sarvam_instance: Optional[SarvamClient] = None
+
+
+def get_sarvam() -> SarvamClient:
+    """Lazily initialize SarvamClient so /health stays up even without a key."""
+    global _sarvam_instance
+    if _sarvam_instance is None:
+        try:
+            _sarvam_instance = SarvamClient()
+        except ValueError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return _sarvam_instance
+
+
+def _prune_audio_dir() -> None:
+    """Keep generated_audio/ tidy by pruning stale or excess files."""
+    try:
+        now = time.time()
+        files = sorted(
+            (p for p in AUDIO_DIR.iterdir() if p.is_file() and p.suffix.lower() in {".wav", ".mp3"}),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for idx, path in enumerate(files):
+            try:
+                age = now - path.stat().st_mtime
+                if idx >= MAX_AUDIO_FILES or age > AUDIO_MAX_AGE_SECONDS:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                continue
+    except OSError:
+        pass
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    _prune_audio_dir()
+    yield
+    if _sarvam_instance is not None:
+        await _sarvam_instance.aclose()
+
+
+app = FastAPI(title="Ink n Lens API", version="1.1.0", lifespan=lifespan)
 
 # Explicit origins only (avoid "*" with allow_credentials=True)
 DEFAULT_ORIGINS = [
@@ -36,20 +91,36 @@ extra_origins = [
 ]
 allow_origins = list(dict.fromkeys(DEFAULT_ORIGINS + extra_origins))
 
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allow_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Process-Time-Ms"],
 )
 
-BASE_DIR = Path(__file__).resolve().parent
-AUDIO_DIR = BASE_DIR / "generated_audio"
-AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 
-sarvam = SarvamClient()
-sarvam_any = cast(Any, sarvam)
+@app.middleware("http")
+async def add_timing_header(request: Request, call_next):
+    started = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.1f}"
+    return response
+
+
+def _sanitize_audio_filename(requested: Optional[str]) -> str:
+    if not requested:
+        return f"narration_{uuid.uuid4().hex[:12]}.wav"
+    base = Path(requested).name
+    cleaned = SAFE_FILENAME_RE.sub("_", base).strip("._")
+    if not cleaned:
+        return f"narration_{uuid.uuid4().hex[:12]}.wav"
+    if not cleaned.lower().endswith((".wav", ".mp3")):
+        cleaned = f"{cleaned}.wav"
+    return cleaned
 
 
 async def _maybe_await(fn: Any, *args: Any, **kwargs: Any) -> Any:
@@ -98,9 +169,12 @@ async def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "service": "ink-n-lens-api",
-        "audio_dir": str(AUDIO_DIR),
+        "version": app.version,
+        "api_key_configured": bool(os.getenv("SARVAM_API_KEY", "").strip()),
         "story_languages": len(LANGUAGE_NAMES),
         "voice_languages": len(DEFAULT_SPEAKERS),
+        "max_upload_mb": MAX_UPLOAD // (1024 * 1024),
+        "modes": list(STORY_MODES.keys()),
     }
 
 
@@ -116,13 +190,27 @@ async def process_content(
             status_code=400,
             detail="Provide either an uploaded document/PDF or non-empty text.",
         )
+    if language not in LANGUAGE_NAMES:
+        supported = ", ".join(sorted(LANGUAGE_NAMES.keys()))
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported language '{language}'. Supported languages: {supported}",
+        )
+    resolved_mode = mode if mode in STORY_MODES else "story_and_quiz"
+
+    sarvam = get_sarvam()
+    sarvam_any = cast(Any, sarvam)
 
     try:
         extracted_text = (text or "").strip()
         file_meta: dict[str, Any] = {}
 
         if file is not None:
-            raw_bytes = await file.read()
+            raw_bytes = await file.read(MAX_UPLOAD + 1)
+            if not raw_bytes:
+                raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+            if len(raw_bytes) > MAX_UPLOAD:
+                raise HTTPException(status_code=413, detail="File is larger than 25 MB.")
             filename = file.filename or "upload.bin"
             content_type = file.content_type or "application/octet-stream"
             file_meta = {
@@ -159,17 +247,24 @@ async def process_content(
                 detail="Could not extract readable text from the input.",
             )
 
-        result = await sarvam.reimagine_story(extracted_text, language)
+        result = await sarvam.reimagine_story(extracted_text, language, mode=resolved_mode)
 
         return {
             "status": "ok",
             "source": file_meta or {"type": "raw_text"},
             "language": language,
-            "mode": mode,
+            "mode": resolved_mode,
             "result": result,
         }
     except HTTPException:
         raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code if exc.response is not None else 502
+        raise HTTPException(status_code=code, detail=f"Upstream Sarvam error ({code}).") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Upstream network error: {exc}") from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -186,11 +281,11 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
             detail=f"Voice narration is not supported for '{req.language}'. Supported languages: {supported}",
         )
 
+    sarvam = get_sarvam()
+    sarvam_any = cast(Any, sarvam)
+
     try:
-        filename = req.output_filename or f"{uuid.uuid4().hex}.wav"
-        safe_name = Path(filename).name
-        if not safe_name.lower().endswith((".wav", ".mp3")):
-            safe_name = f"{safe_name}.wav"
+        safe_name = _sanitize_audio_filename(req.output_filename)
         out_path = AUDIO_DIR / safe_name
 
         narrate_fn = (
@@ -252,6 +347,7 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
                 "bytes_written": len(audio_info),
                 "language": req.language,
                 "speaker": resolved_speaker,
+                "pace": req.pace,
             }
         elif isinstance(audio_info, dict):
             meta = audio_info
@@ -261,6 +357,8 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
         else:
             meta = {}
 
+        await asyncio.to_thread(_prune_audio_dir)
+
         return {
             "status": "ok",
             "filename": safe_name,
@@ -269,6 +367,8 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
         }
     except HTTPException:
         raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -276,11 +376,16 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
 @app.get("/audio/{filename}")
 async def get_audio(filename: str) -> FileResponse:
     safe_name = Path(filename).name
-    target = AUDIO_DIR / safe_name
-    if not target.exists() or not target.is_file():
+    target = (AUDIO_DIR / safe_name).resolve()
+    if target.parent != AUDIO_DIR.resolve() or not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="Audio file not found.")
     media_type = "audio/mpeg" if safe_name.lower().endswith(".mp3") else "audio/wav"
-    return FileResponse(path=target, media_type=media_type, filename=safe_name)
+    return FileResponse(
+        path=target,
+        media_type=media_type,
+        filename=safe_name,
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 app.include_router(sarvam_router)

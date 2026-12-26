@@ -14,8 +14,10 @@ import {
   LANGS,
   Output,
   Player,
+  RangeSlider,
   Run,
   Select,
+  SlidingTabs,
   StepTracker,
   useTask,
   VOICE_LANGS,
@@ -98,6 +100,13 @@ function Sarvam105B({ page, setPage, notify }) {
                 )}
               </div>
             ))}
+            {task.busy && (
+              <div className="chat-msg assistant" aria-live="polite" aria-label="Thinking">
+                <div className="chat-bubble typing-bubble">
+                  <span className="dots"><i /><i /><i /></span>
+                </div>
+              </div>
+            )}
             <div ref={endRef} />
           </div>
         </div>
@@ -310,6 +319,7 @@ function Dictate({ setPage, notify }) {
 function Bulbul({ page, notify }) {
   const [language, setLanguage] = useState("en-IN");
   const [speaker, setSpeaker] = useState(() => defaultVoiceFor("en-IN"));
+  const [pace, setPace] = useState(1.0);
   const [audio, setAudio] = useState("");
   const [spoken, setSpoken] = useState("");
   const [step, setStep] = useState(-1);
@@ -326,12 +336,16 @@ function Bulbul({ page, notify }) {
     <>
       <Select label="Read it in (auto-translated · 11 languages)" value={language} onChange={handleLanguage} options={VOICE_LANGS} />
       <Select label="Bulbul voice" value={speaker} onChange={setSpeaker} options={voiceOptions} />
+      <div className="wide">
+        <RangeSlider label="Narration pace" value={pace} onChange={setPace} min={0.75} max={1.5} step={0.05} />
+      </div>
       <div className="wide note">
         Reads up to the first 1,800 characters of your page ({charCount} / 1,800 queued).
       </div>
       <Run
         task={task}
         icon="volume"
+        busyLabel="Synthesizing…"
         disabled={!page.trim()}
         onClick={async () => {
           setAudio(""); setSpoken(""); setStep(0);
@@ -339,7 +353,7 @@ function Bulbul({ page, notify }) {
             const text = (await inLanguage(page.slice(0, 1800), language, setStep)).slice(0, 2400);
             setSpoken(text);
             setStep(2);
-            setAudio((await api("/sarvam/bulbul", { text, language, speaker })).audio);
+            setAudio((await api("/sarvam/bulbul", { text, language, speaker, pace })).audio);
             setStep(3);
           } catch (e) {
             setStep(-1);
@@ -421,7 +435,10 @@ function Translate({ page, setPage, notify }) {
         </button>
       </div>
 
-      <ErrorAlert message={anyErr} />
+      <ErrorAlert
+        message={anyErr}
+        onDismiss={() => { a.clearError(); b.clearError(); c.clearError(); }}
+      />
 
       {detected && (
         <div className="wide">
@@ -540,7 +557,7 @@ function VoiceAgent({ page }) {
           try {
             const { text } = await api("/sarvam/saaras", form({ file, mode: "transcribe" }));
             const next = [...turns, { role: "user", content: text }];
-            const name = LANGS.find(([c]) => c === language)[1];
+            const name = LANGS.find(([c]) => c === language)?.[1] || "English";
             setStep(1);
             const { reply } = await api("/sarvam/chat", {
               context: page,
@@ -588,17 +605,21 @@ function ContentStudio({ page }) {
   return (
     <>
       <div className="wide">
-        <div className="subtabs" role="tablist" aria-label="Content Studio mode">
-          <button type="button" role="tab" aria-selected={tab === "dub"} className={tab === "dub" ? "subtab on" : "subtab"} onClick={() => setTab("dub")}>
-            Audio / Video Dubbing
-          </button>
-          <button type="button" role="tab" aria-selected={tab === "clone"} className={tab === "clone" ? "subtab on" : "subtab"} onClick={() => setTab("clone")}>
-            Instant Voice Cloning
-          </button>
-        </div>
+        <SlidingTabs
+          items={[
+            ["dub", "Audio / Video Dubbing"],
+            ["clone", "Instant Voice Cloning"],
+          ]}
+          value={tab}
+          onChange={setTab}
+          className="subtabs"
+          tabClassName="subtab"
+          ariaLabel="Content Studio mode"
+        />
       </div>
 
-      {tab === "dub" ? (
+      <div key={tab} className="subpanel-enter wide grid-sub">
+        {tab === "dub" ? (
         <>
           <div className="lang-swap-row wide">
             <Select label="From" value={source} onChange={setSource} />
@@ -674,6 +695,7 @@ function ContentStudio({ page }) {
           <Player b64={audio} filename="ink-n-lens-cloned.wav" />
         </>
       )}
+      </div>
     </>
   );
 }

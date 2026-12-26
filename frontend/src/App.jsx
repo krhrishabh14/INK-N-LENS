@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { API_BASE, api, checkHealth, countWords, downloadText, form } from "./api.js";
+import {
+  API_BASE,
+  api,
+  checkHealth,
+  countWords,
+  downloadText,
+  form,
+  loadStorage,
+  saveStorage,
+} from "./api.js";
 import { BrandMark, Icon } from "./icons.jsx";
 import { TOOL_CATEGORIES, TOOLS } from "./tools.jsx";
 import {
@@ -7,14 +16,21 @@ import {
   defaultVoiceFor,
   DropZone,
   ErrorAlert,
+  getVoicesFor,
   hasVoiceSupport,
   INDIAN_LANG_GROUPS,
   Player,
+  RangeSlider,
   Run,
   Select,
+  SlidingTabs,
+  STORY_MODES,
   Toast,
   useTask,
 } from "./ui.jsx";
+
+const PAGE_STORAGE_KEY = "ink-n-lens-page-draft";
+const RECENT_STORAGE_KEY = "ink-n-lens-recent-stories";
 
 const SAMPLES = [
   {
@@ -35,11 +51,18 @@ const OPTION_KEYS = ["A", "B", "C", "D", "E", "F"];
 
 function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   const [language, setLanguage] = useState("en-IN");
+  const [mode, setMode] = useState("story_and_quiz");
   const [file, setFile] = useState(null);
   const [result, setResult] = useState(null);
   const [resultLang, setResultLang] = useState("en-IN");
+  const [resultMode, setResultMode] = useState("story_and_quiz");
+  const [resultKey, setResultKey] = useState(0);
   const [picked, setPicked] = useState({});
   const [narrationUrl, setNarrationUrl] = useState("");
+  const [speaker, setSpeaker] = useState(() => defaultVoiceFor("en-IN"));
+  const [pace, setPace] = useState(1.0);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [recent, setRecent] = useState(() => loadStorage(RECENT_STORAGE_KEY, []));
   const task = useTask();
   const narrateTask = useTask();
 
@@ -50,22 +73,58 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   const answeredCount = quiz.filter((_, i) => picked[i] !== undefined).length;
   const score = quiz.filter((q, i) => picked[i] === q.answer).length;
   const allAnswered = quiz.length > 0 && answeredCount === quiz.length;
+  const paragraphs = useMemo(
+    () => (result?.story || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
+    [result?.story]
+  );
+
+  useEffect(() => {
+    setSpeaker(defaultVoiceFor(resultLang));
+  }, [resultLang]);
+
+  const saveRecent = (entry) => {
+    setRecent((prev) => {
+      const next = [entry, ...prev.filter((r) => r.story !== entry.story)].slice(0, 5);
+      saveStorage(RECENT_STORAGE_KEY, next);
+      return next;
+    });
+  };
 
   const generate = async () => {
     setNarrationUrl("");
-    const data = await api("/process", form({ ...(file ? { file } : { text: page }), language, mode: "story_and_quiz" }));
+    narrateTask.clearError();
+    const data = await api("/process", form({ ...(file ? { file } : { text: page }), language, mode }));
     setResult(data.result);
     setResultLang(language);
+    setResultMode(data.mode || mode);
+    setResultKey((k) => k + 1);
     setPicked({});
+    if (data.result?.story) {
+      saveRecent({
+        id: Date.now(),
+        label: data.result.story.slice(0, 36).trim() + (data.result.story.length > 36 ? "…" : ""),
+        language,
+        mode: data.mode || mode,
+        story: data.result.story,
+        quiz: data.result.quiz || [],
+      });
+    }
   };
 
   const narrateStory = async () => {
     if (!result?.story || !hasVoiceSupport(resultLang)) return;
     setNarrationUrl("");
-    const data = await api("/narrate", { text: result.story, language: resultLang, speaker: defaultVoiceFor(resultLang) });
+    const data = await api("/narrate", {
+      text: result.story,
+      language: resultLang,
+      speaker: speaker || defaultVoiceFor(resultLang),
+      pace,
+    });
     const fullUrl = data.audio_url?.startsWith("http") ? data.audio_url : `${API_BASE}${data.audio_url}`;
     setNarrationUrl(fullUrl);
   };
+
+  const modeLabel = STORY_MODES.find(([id]) => id === resultMode)?.[1] || "Story + Quiz";
 
   return (
     <section className="page sheet sticky-desk">
@@ -103,6 +162,12 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
           rows={6}
           value={page}
           onChange={(e) => setPageWithUndo(e.target.value, false)}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && (page.trim() || file) && !task.busy) {
+              e.preventDefault();
+              task.run(generate);
+            }
+          }}
           placeholder="Paste a book excerpt, essay, study notes, or drop a file below…"
           aria-label="Your page"
         />
@@ -140,25 +205,61 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
         </div>
       </div>
 
-      <div className="controls-row">
+      <div className="controls-stack">
         <DropZone
           file={file}
           onFile={setFile}
           accept=".pdf,.txt,.md"
           title="Upload a PDF, TXT, or MD"
-          subtitle="Overrides the text box when attached"
+          subtitle="Overrides the text box when attached (max 25 MB)"
         />
-        <Select label="Story language (23 Indian languages)" value={language} onChange={setLanguage} groups={INDIAN_LANG_GROUPS} />
+        <div className="controls-row equal">
+          <Select label="Story language (23 Indian languages)" value={language} onChange={setLanguage} groups={INDIAN_LANG_GROUPS} />
+          <Select label="Story style" value={mode} onChange={setMode} options={STORY_MODES} />
+        </div>
       </div>
 
-      <Run task={task} icon="sparkles" disabled={!page.trim() && !file} onClick={generate}>
-        Reimagine as story + quiz
-      </Run>
+      <div className="run-row">
+        <Run
+          task={task}
+          icon="sparkles"
+          busyLabel="Weaving story…"
+          disabled={!page.trim() && !file}
+          onClick={generate}
+        >
+          Reimagine · {STORY_MODES.find(([id]) => id === mode)?.[1]}
+        </Run>
+        <span className="shortcut-hint" aria-hidden="true">Ctrl+↵</span>
+      </div>
+
+      {recent.length > 0 && !task.busy && (
+        <div className="recent-bar">
+          <span className="sample-label">Recent</span>
+          {recent.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`chip-prompt ${result?.story === item.story ? "is-current" : ""}`}
+              onClick={() => {
+                setResult({ story: item.story, quiz: item.quiz || [] });
+                setResultLang(item.language || "en-IN");
+                setResultMode(item.mode || "story_and_quiz");
+                setResultKey((k) => k + 1);
+                setPicked({});
+                setNarrationUrl("");
+              }}
+              title={item.story.slice(0, 140)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {task.busy && (
         <div className="story-loading" aria-live="polite">
           <span className="story-loading-label">
-            <Icon name="sparkles" size={15} /> Weaving your narrative &amp; quiz with Sarvam 105B…
+            <Icon name="sparkles" size={15} /> Weaving your narrative with Sarvam 105B…
           </span>
           <div className="shimmer" />
           <div className="shimmer mid" />
@@ -167,9 +268,16 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
       )}
 
       {result && !task.busy && (
-        <div className="story-card">
+        <div className="story-card" key={resultKey}>
+          <div className="story-meta-row">
+            <span className="model-badge">{modeLabel}</span>
+            <span className="model-badge">{resultLang}</span>
+          </div>
+
           <div className="story-body">
-            <p>{result.story}</p>
+            {paragraphs.map((p, idx) => (
+              <p key={idx}>{p}</p>
+            ))}
           </div>
 
           <div className="action-strip">
@@ -202,12 +310,31 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
                   ? "Narrating…"
                   : hasVoiceSupport(resultLang)
                   ? "Listen (Bulbul)"
-                  : "Voice unavailable for this language"}
+                  : "Voice unavailable"}
               </span>
             </button>
+            {hasVoiceSupport(resultLang) && (
+              <button
+                type="button"
+                className={`chip ${voiceOpen ? "is-active" : ""}`}
+                onClick={() => setVoiceOpen((v) => !v)}
+                aria-expanded={voiceOpen}
+              >
+                <span>Voice {pace.toFixed(1)}×</span>
+              </button>
+            )}
           </div>
 
-          <ErrorAlert message={narrateTask.error} />
+          <div className={`collapse-wrap ${voiceOpen && hasVoiceSupport(resultLang) ? "open" : ""}`} aria-hidden={!voiceOpen}>
+            <div className="collapse-inner">
+              <div className="voice-drawer">
+                <Select label="Narrator voice" value={speaker} onChange={setSpeaker} options={getVoicesFor(resultLang)} />
+                <RangeSlider label="Narration pace" value={pace} onChange={setPace} min={0.75} max={1.5} step={0.05} />
+              </div>
+            </div>
+          </div>
+
+          <ErrorAlert message={narrateTask.error} onDismiss={narrateTask.clearError} />
           <Player url={narrationUrl} filename="ink-n-lens-narration.wav" />
 
           {quiz.length > 0 && (
@@ -228,7 +355,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
                 const chosen = picked[i];
                 const isRight = chosen === q.answer;
                 return (
-                  <div className="quiz-card" key={i}>
+                  <div className="quiz-card" key={i} style={{ "--stagger": i }}>
                     <div className="quiz-q">
                       <span className="quiz-num">{i + 1}</span>
                       {q.question}
@@ -242,7 +369,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
                         }
                         return (
                           <button
-                            key={o}
+                            key={`${i}-${idx}-${o}`}
                             type="button"
                             disabled={chosen !== undefined}
                             onClick={() => setPicked({ ...picked, [i]: o })}
@@ -265,7 +392,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
               })}
 
               {allAnswered && (
-                <div className="score-banner">
+                <div className={`score-banner ${score === quiz.length ? "perfect" : ""}`}>
                   <div className="score-main">
                     <Icon name="award" size={22} />
                     <div>
@@ -311,28 +438,59 @@ const WORDS = [
 
 function RotatingWord() {
   const [i, setI] = useState(0);
+  const [prev, setPrev] = useState(null);
+
   useEffect(() => {
-    const t = setInterval(() => setI((n) => (n + 1) % WORDS.length), 2200);
+    const t = setInterval(() => {
+      setI((cur) => {
+        setPrev(cur);
+        return (cur + 1) % WORDS.length;
+      });
+    }, 2400);
     return () => clearInterval(t);
   }, []);
-  return <span className="word" key={i} lang={WORDS[i][1]}>{WORDS[i][0]}</span>;
+
+  return (
+    <span className="word-slot" aria-live="polite">
+      {prev !== null && prev !== i && (
+        <span className="word-item out" key={`out-${prev}-${i}`} lang={WORDS[prev][1]} aria-hidden="true">
+          {WORDS[prev][0]}
+        </span>
+      )}
+      <span className="word-item in" key={`in-${i}`} lang={WORDS[i][1]}>
+        {WORDS[i][0]}
+      </span>
+    </span>
+  );
 }
 
 export default function App() {
-  const [page, setPage] = useState(SAMPLES[0].text);
+  const [page, setPage] = useState(() => {
+    const saved = loadStorage(PAGE_STORAGE_KEY, "");
+    return typeof saved === "string" && saved.length > 0 ? saved : SAMPLES[0].text;
+  });
   const [history, setHistory] = useState([]);
   const [active, setActive] = useState("105b");
+  const [direction, setDirection] = useState("right");
   const [category, setCategory] = useState("all");
   const [toast, setToast] = useState("");
   const toastTimer = useRef(null);
+  const themeFadeTimer = useRef(null);
+  const stageRef = useRef(null);
 
   const [theme, setTheme] = useState(() =>
     typeof document !== "undefined" && document.documentElement.dataset.theme === "dark" ? "dark" : "light"
   );
-  const [health, setHealth] = useState("checking");
+  const [health, setHealth] = useState({ state: "checking", latencyMs: null, info: null });
 
   const activeTool = TOOLS.find(([id]) => id === active) || TOOLS[0];
   const accent = activeTool[4];
+
+  // Debounced draft persistence
+  useEffect(() => {
+    const t = setTimeout(() => saveStorage(PAGE_STORAGE_KEY, page), 350);
+    return () => clearTimeout(t);
+  }, [page]);
 
   const notify = useCallback((msg) => {
     setToast(msg);
@@ -340,7 +498,17 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(""), 2400);
   }, []);
 
-  useEffect(() => () => clearTimeout(toastTimer.current), []);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") setToast("");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      clearTimeout(toastTimer.current);
+      clearTimeout(themeFadeTimer.current);
+    };
+  }, []);
 
   const setPageWithUndo = useCallback(
     (nextText, record = true) => {
@@ -372,6 +540,12 @@ export default function App() {
 
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
+    document.documentElement.classList.add("theme-transitioning");
+    clearTimeout(themeFadeTimer.current);
+    themeFadeTimer.current = setTimeout(
+      () => document.documentElement.classList.remove("theme-transitioning"),
+      420
+    );
     setTheme(next);
     document.documentElement.dataset.theme = next;
     try { localStorage.setItem("ink-n-lens-theme", next); } catch {}
@@ -380,24 +554,63 @@ export default function App() {
   };
 
   const probe = useCallback(async () => {
-    setHealth("checking");
-    const ok = await checkHealth();
-    setHealth(ok ? "ok" : "down");
+    setHealth((h) => ({ ...h, state: "checking" }));
+    const res = await checkHealth();
+    setHealth({
+      state: res.ok ? "ok" : "down",
+      latencyMs: res.latencyMs,
+      info: res.info,
+    });
   }, []);
 
   useEffect(() => { probe(); }, [probe]);
 
-  const visibleTools = category === "all" ? TOOLS : TOOLS.filter((t) => t[6] === category);
+  const selectTool = useCallback((nextId) => {
+    if (nextId === active) return;
+    const prevIdx = TOOLS.findIndex((t) => t[0] === active);
+    const nextIdx = TOOLS.findIndex((t) => t[0] === nextId);
+    setDirection(nextIdx >= prevIdx ? "right" : "left");
+    setActive(nextId);
+    if (typeof window !== "undefined" && window.innerWidth <= 960) {
+      requestAnimationFrame(() => {
+        stageRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+    }
+  }, [active]);
+
+  const visibleTools = useMemo(
+    () => (category === "all" ? TOOLS : TOOLS.filter((t) => t[6] === category)),
+    [category]
+  );
+
+  const categoryItems = useMemo(
+    () =>
+      TOOL_CATEGORIES.map(([id, label]) => [
+        id,
+        label,
+        id === "all" ? TOOLS.length : TOOLS.filter((t) => t[6] === id).length,
+      ]),
+    []
+  );
 
   const handleCategory = (cat) => {
     setCategory(cat);
     if (cat !== "all" && !TOOLS.some((t) => t[0] === active && t[6] === cat)) {
       const first = TOOLS.find((t) => t[6] === cat);
-      if (first) setActive(first[0]);
+      if (first) selectTool(first[0]);
     }
   };
 
-  const statusLabel = health === "ok" ? "API Live" : health === "checking" ? "Waking API…" : "API Offline";
+  const statusLabel =
+    health.state === "ok"
+      ? `API Live${health.latencyMs != null ? ` · ${health.latencyMs}ms` : ""}`
+      : health.state === "checking"
+      ? "Waking API…"
+      : "API Offline";
+
+  const statusTitle = health.info
+    ? `Backend v${health.info.version || "1.0"} · ${health.info.story_languages || 23} story langs · ${health.info.voice_languages || 11} voice langs — Click to re-check`
+    : `Backend: ${API_BASE} — Click to re-check`;
 
   return (
     <main className="app-shell" style={{ "--accent": accent }}>
@@ -411,21 +624,23 @@ export default function App() {
         <div className="topbar-right">
           <button
             type="button"
-            className={`status-pill ${health}`}
+            className={`status-pill ${health.state}`}
             onClick={probe}
-            title={`Backend: ${API_BASE} — Click to re-check`}
+            title={statusTitle}
           >
             <span className="status-dot" />
             <span>{statusLabel}</span>
           </button>
           <button
             type="button"
-            className="icon-btn"
+            className={`icon-btn theme-btn ${theme}`}
             onClick={toggleTheme}
             aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
             title={`Switch to ${theme === "dark" ? "Warm Paper" : "Midnight Ink"} mode`}
           >
-            <Icon name={theme === "dark" ? "sun" : "moon"} size={17} />
+            <span className="theme-icon" key={theme}>
+              <Icon name={theme === "dark" ? "sun" : "moon"} size={17} />
+            </span>
           </button>
         </div>
       </div>
@@ -455,30 +670,24 @@ export default function App() {
 
         <div className="desk">
           <div className="studio-rail">
-            <div className="cat-tabs" role="tablist" aria-label="Tool categories">
-              {TOOL_CATEGORIES.map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={category === id}
-                  className={category === id ? "cat-tab on" : "cat-tab"}
-                  onClick={() => handleCategory(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <nav className="tool-grid" aria-label="Sarvam tools">
-              {visibleTools.map(([id, name, blurb, iconName, color]) => (
+            <SlidingTabs
+              items={categoryItems}
+              value={category}
+              onChange={handleCategory}
+              className="cat-tabs"
+              tabClassName="cat-tab"
+              ariaLabel="Tool categories"
+            />
+            <nav className="tool-grid" key={category} aria-label="Sarvam tools">
+              {visibleTools.map(([id, name, blurb, iconName, color], idx) => (
                 <button
                   key={id}
                   type="button"
                   className={active === id ? "tile on" : "tile"}
                   aria-pressed={active === id}
-                  style={{ "--c": color }}
+                  style={{ "--c": color, "--stagger": idx }}
                   title={blurb}
-                  onClick={() => setActive(id)}
+                  onClick={() => selectTool(id)}
                 >
                   <span className="tile-icon"><Icon name={iconName} size={15} /></span>
                   <span>{name}</span>
@@ -487,26 +696,37 @@ export default function App() {
             </nav>
           </div>
 
-          {/* All panels stay mounted so results survive switching tabs. */}
-          {TOOLS.map(([id, name, blurb, iconName, color, Tool, , badge]) => (
-            <section key={id} className="panel sheet" hidden={active !== id} style={{ "--c": color }}>
-              <div className="panel-head">
-                <div className="section-title-group">
-                  <span className="badge-icon" style={{ "--c": color }}>
-                    <Icon name={iconName} size={18} />
-                  </span>
-                  <div>
-                    <h2>{name}</h2>
-                    <p className="note">{blurb}</p>
+          {/* All panels stay mounted so results survive switching tabs, with smooth directional transitions. */}
+          <div className="panel-stage" ref={stageRef}>
+            {TOOLS.map(([id, name, blurb, iconName, color, Tool, , badge]) => {
+              const isActive = active === id;
+              return (
+                <section
+                  key={id}
+                  className={`panel sheet ${isActive ? "is-active" : "is-inactive"}`}
+                  data-dir={direction}
+                  aria-hidden={!isActive}
+                  style={{ "--c": color }}
+                >
+                  <div className="panel-head">
+                    <div className="section-title-group">
+                      <span className="badge-icon" style={{ "--c": color }}>
+                        <Icon name={iconName} size={18} />
+                      </span>
+                      <div>
+                        <h2>{name}</h2>
+                        <p className="note">{blurb}</p>
+                      </div>
+                    </div>
+                    <span className="model-badge">{badge}</span>
                   </div>
-                </div>
-                <span className="model-badge">{badge}</span>
-              </div>
-              <div className="grid">
-                <Tool page={page} setPage={sendToPage} notify={notify} />
-              </div>
-            </section>
-          ))}
+                  <div className="grid">
+                    <Tool page={page} setPage={sendToPage} notify={notify} />
+                  </div>
+                </section>
+              );
+            })}
+          </div>
         </div>
       </div>
 
