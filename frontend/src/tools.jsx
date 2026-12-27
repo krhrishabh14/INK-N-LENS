@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { api, form, poll } from "./api.js";
 import { Icon } from "./icons.jsx";
 import {
@@ -539,7 +539,7 @@ function VoiceAgent({ page }) {
           {hosted ? (
             <> Or <a href={hosted} target="_blank" rel="noreferrer">open the hosted Voice Agent <Icon name="external" size={12} /></a>.</>
           ) : (
-            " This browser loop chains the APIs (not Sarvam's hosted Voice Agents product)."
+            " Powered by our FastAPI backend: Saaras v4 -> Sarvam-105B -> Bulbul v4."
           )}
         </span>
       </div>
@@ -726,13 +726,46 @@ const COWORK_TEMPLATES = [
 
 function Cowork({ page, notify }) {
   const [goal, setGoal] = useState(COWORK_TEMPLATES[0]);
+  const [loading, setLoading] = useState(false);
+  const [resultText, setResultText] = useState("");
   const brief = `Task: ${goal}\n\nSource passage:\n${page}`;
+
+  async function runCowork() {
+    setLoading(true);
+    try {
+      const res = await fetch("https://ink-n-lens-by-sarvam-ai.onrender.com/api/cowork/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ goal, context: page }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      let formatted = data.cowork_raw;
+      try {
+        const parsed = JSON.parse(data.cowork_raw);
+        const steps = (parsed.steps || []).map((s, i) => `${i + 1}. ${s}`).join("\n");
+        formatted = [
+          `SUMMARY:\n${parsed.summary || ""}`,
+          steps ? `\nSTEPS:\n${steps}` : "",
+          parsed.deliverable_markdown ? `\nDELIVERABLE:\n${parsed.deliverable_markdown}` : "",
+          parsed.suggested_sarvam_tool ? `\nSUGGESTED TOOL:\n${parsed.suggested_sarvam_tool}` : "",
+        ].filter(Boolean).join("\n");
+      } catch {}
+      setResultText(formatted);
+      notify?.("Cowork plan generated via Sarvam-105B");
+    } catch (err) {
+      notify?.(`Cowork error: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <>
       <div className="note-box wide">
         <Icon name="clipboard" size={15} />
         <span>
-          Cowork runs inside Sarvam's own workspace — this tab prepares a clean task brief to paste there.{" "}
+          Runs live via our FastAPI backend using Sarvam-105B structured JSON output.{" "}
           <a href="https://docs.sarvam.ai/cowork/overview" target="_blank" rel="noreferrer">
             Cowork guide <Icon name="external" size={12} />
           </a>
@@ -746,7 +779,12 @@ function Cowork({ page, notify }) {
         ))}
       </div>
       <Area label="Goal for the agent" rows={2} value={goal} onChange={setGoal} />
-      <Output text={brief} notify={notify} filename="cowork-brief.txt" />
+      <div className="wide row">
+        <button type="button" className="btn-primary" onClick={runCowork} disabled={loading}>
+          {loading ? "Running Cowork..." : "Run with Sarvam API"}
+        </button>
+      </div>
+      <Output text={resultText || brief} notify={notify} filename="cowork-output.txt" />
     </>
   );
 }
@@ -769,7 +807,7 @@ export const TOOLS = [
   ["dictate", "Dictate", "Turn spoken thoughts into clean notes.", "mic", "#3b96f5", Dictate, "voice", "dictate"],
   ["translate", "Mayura / Translate", "Translate, transliterate, and detect script.", "globe", "#36b856", Translate, "lang", "translate:v1"],
   ["docs", "Document AI", "Parse PDFs and scans into clean Markdown.", "doc", "#f05a46", DocumentAI, "lang", "doc-ai"],
-  ["agent", "Voice Agents", "Voice Q&A loop powered by Saaras, 105B & Bulbul.", "phone", "#d85ae0", VoiceAgent, "agents", "chained loop"],
+  ["agent", "Voice Agents", "Voice Q&A loop powered by Saaras, 105B & Bulbul.", "phone", "#d85ae0", VoiceAgent, "agents", "live API"],
   ["studio", "Content Studio", "Dub clips or read your page in a cloned voice.", "film", "#6678f5", ContentStudio, "agents", "dub & clone"],
-  ["cowork", "Cowork", "Build a ready-to-paste task brief for Cowork.", "handshake", "#7eb818", Cowork, "agents", "brief builder"],
+  ["cowork", "Cowork", "Run a live Sarvam-105B task planner & deliverable builder.", "handshake", "#7eb818", Cowork, "agents", "live API"],
 ];
