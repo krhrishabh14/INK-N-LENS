@@ -1,4 +1,4 @@
-![Ink n Lens Banner](banner.png)
+![Ink n Lens Banner](assets/banner.png)
 
 [![Live Frontend](https://img.shields.io/badge/FRONTEND-VERCEL_LIVE-111827?style=for-the-badge&logo=vercel&logoColor=white)](https://ink-n-lens-by-sarvam-ai.vercel.app)
 [![Live Backend](https://img.shields.io/badge/BACKEND-RENDER_LIVE-10B981?style=for-the-badge&logo=render&logoColor=white)](https://ink-n-lens-by-sarvam-ai.onrender.com/health)
