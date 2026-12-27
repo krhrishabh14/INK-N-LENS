@@ -214,11 +214,37 @@ def _extract_json_object(raw: str) -> dict | None:
 
   for cand in candidates:
     try:
-      parsed = json.loads(cand)
+      parsed = json.loads(cand, strict=False)  # LLMs often emit raw newlines
       if isinstance(parsed, dict):
         return parsed
     except json.JSONDecodeError:
       continue
+  return None
+
+
+def _salvage_story(raw: str) -> str:
+  """Recovers the story text from malformed or truncated model output."""
+  match = re.search(r'"story"\s*:\s*"((?:\\.|[^"\\])*)', raw, flags=re.DOTALL)
+  if match:
+    try:
+      return json.loads(f'"{match.group(1)}"', strict=False).strip()
+    except json.JSONDecodeError:
+      return ""
+  # Plain prose is usable as a story; broken JSON is not.
+  return "" if raw.lstrip().startswith(("{", "[", "```")) else raw.strip()
+
+
+def _resolve_answer(answer: str, options: list[str]) -> str | None:
+  """Maps answers like "b", "B)", "Option B" or "B. Paris" to the option text."""
+  folded = answer.strip().casefold()
+  for option in options:
+    if option.casefold() == folded:
+      return option
+  match = re.match(r"^(?:option\s+)?([a-f])(?:[).:\]]|\s*$)", folded)
+  if match:
+    index = ord(match.group(1)) - ord("a")
+    if index < len(options):
+      return options[index]
   return None
 
 
@@ -235,9 +261,10 @@ def _normalize_quiz(raw_quiz: object) -> list[dict]:
     options = [str(o).strip() for o in options_raw if str(o).strip()] if isinstance(options_raw, list) else []
     answer = str(item.get("answer") or "").strip()
     explanation = str(item.get("explanation") or "").strip()
-    if question and len(options) >= 2:
-      if answer not in options:
-        answer = options[0]
+    resolved = _resolve_answer(answer, options)
+    # Drop cards with no identifiable answer rather than guessing a wrong one.
+    if question and len(options) >= 2 and resolved:
+      answer = resolved
       normalized.append({
           "question": question,
           "options": options,
@@ -315,7 +342,12 @@ class SarvamClient:
       return text[:MAX_STORY_INPUT_CHARS].strip()
 
     if lower.endswith(".pdf"):
-      text = await asyncio.to_thread(self._extract_pdf_sync, file_bytes)
+      try:
+        text = await asyncio.to_thread(self._extract_pdf_sync, file_bytes)
+      except Exception as exc:
+        raise ValueError(
+            "Could not read this PDF. It may be corrupted or password-protected."
+        ) from exc
       if not text:
         raise ValueError(
             "Could not extract readable text from this PDF (it may be scanned)."
@@ -453,13 +485,15 @@ class SarvamClient:
         continue
 
       if attempt == 1 and best_parsed is None:
-        return {"story": raw, "quiz": []}
+        story = _salvage_story(raw)
+        if story:
+          return {"story": story, "quiz": []}
 
     if best_parsed is not None:
       return best_parsed
 
     raise ValueError(
-        "Sarvam 105B returned empty final content "
+        "Sarvam 105B returned no usable story "
         f"(finish_reason={last_finish_reason})."
     )
 

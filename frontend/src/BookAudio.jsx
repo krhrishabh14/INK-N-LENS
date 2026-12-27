@@ -9,6 +9,7 @@ import {
   hasVoiceSupport,
   INDIAN_LANG_GROUPS,
   RangeSlider,
+  Quiz,
   Run,
   Select,
   StepTracker,
@@ -320,11 +321,13 @@ export default function BookAudio({ onSendToPage, notify }) {
 
   const narrateText = async (text, lang, spk, speed, controller) => {
     narrationController.current = controller;
+    // The voice picker follows the dropdown, which may differ from the story's language.
+    const voice = getVoicesFor(lang).some(([id]) => id === spk) ? spk : defaultVoiceFor(lang);
     try {
       const data = await api("/narrate", {
         text,
         language: lang,
-        speaker: spk || defaultVoiceFor(lang),
+        speaker: voice,
         pace: speed,
       }, {
         signal: controller.signal,
@@ -352,6 +355,7 @@ export default function BookAudio({ onSendToPage, notify }) {
     selectedRef.current = targetBook;
     setSelected(targetBook);
     storyController.current = controller;
+    setAutoPlayAudio(true); // opening a recent story turns this off
     setAudioUrl("");
     narrateTask.clearError();
     setStep(0);
@@ -399,6 +403,7 @@ export default function BookAudio({ onSendToPage, notify }) {
         tagline: enriched.tagline,
         story: enriched.story,
         key_takeaways: enriched.key_takeaways || [],
+        quiz: enriched.quiz || [],
       });
 
       // Stage 2: Automatically synthesize narration with Bulbul v4 Pro when supported
@@ -755,6 +760,8 @@ export default function BookAudio({ onSendToPage, notify }) {
               <p key={idx}>{p}</p>
             ))}
           </div>
+
+          <Quiz key={storyKey} quiz={storyData.quiz} />
 
           {storyData.key_takeaways?.length > 0 && (
             <div className="takeaways-card">

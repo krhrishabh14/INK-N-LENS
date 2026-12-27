@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-import inspect
 import os
 from pathlib import Path
 import re
 import time
-from typing import Any, Optional, cast
+from typing import Any, Optional
 import uuid
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -16,12 +15,13 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 import httpx
 from pydantic import BaseModel, Field
+from sarvamai.core.api_error import ApiError
 
 try:
-    from backend.sarvam_adapters import MAX_UPLOAD, router as sarvam_router
+    from backend.sarvam_adapters import MAX_UPLOAD, _format_api_error, router as sarvam_router
     from backend.sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, STORY_LENGTHS, STORY_MODES, SarvamClient
 except ModuleNotFoundError:
-    from sarvam_adapters import MAX_UPLOAD, router as sarvam_router
+    from sarvam_adapters import MAX_UPLOAD, _format_api_error, router as sarvam_router
     from sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, STORY_LENGTHS, STORY_MODES, SarvamClient
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -123,39 +123,6 @@ def _sanitize_audio_filename(requested: Optional[str]) -> str:
     return cleaned
 
 
-async def _maybe_await(fn: Any, *args: Any, **kwargs: Any) -> Any:
-    res = fn(*args, **kwargs)
-    return await res if inspect.isawaitable(res) else res
-
-
-async def _call_with_signature_fallback(
-    fn: Any,
-    candidates: list[tuple[tuple[Any, ...], dict[str, Any]]],
-) -> Any:
-    last_type_err: Optional[TypeError] = None
-    for args, kwargs in candidates:
-        try:
-            return await _maybe_await(fn, *args, **kwargs)
-        except TypeError as exc:
-            last_type_err = exc
-    if last_type_err is not None:
-        raise last_type_err
-    return await _maybe_await(fn)
-
-
-def _supports_kwarg(fn: Any, name: str) -> bool:
-    try:
-        sig = inspect.signature(fn)
-    except (TypeError, ValueError):
-        return False
-    for param in sig.parameters.values():
-        if param.kind == inspect.Parameter.VAR_KEYWORD:
-            return True
-        if param.name == name:
-            return True
-    return False
-
-
 class NarrateRequest(BaseModel):
     text: str = Field(..., min_length=1)
     language: str = Field(default="en-IN")
@@ -215,7 +182,6 @@ async def process_content(
     resolved_length = length if length in STORY_LENGTHS else "medium"
 
     sarvam = get_sarvam()
-    sarvam_any = cast(Any, sarvam)
 
     try:
         extracted_text = (text or "").strip()
@@ -234,28 +200,9 @@ async def process_content(
                 "content_type": content_type,
                 "size_bytes": len(raw_bytes),
             }
-            extract_fn = getattr(sarvam_any, "extract_document_text", None)
-            if callable(extract_fn):
-                doc_text = await _call_with_signature_fallback(
-                    extract_fn,
-                    [
-                        ((), {"file_bytes": raw_bytes, "filename": filename}),
-                        (
-                            (),
-                            {
-                                "raw_bytes": raw_bytes,
-                                "filename": filename,
-                                "content_type": content_type,
-                            },
-                        ),
-                        ((raw_bytes, filename), {}),
-                        ((raw_bytes,), {}),
-                    ],
-                )
-                if doc_text:
-                    extracted_text = f"{extracted_text}\n\n{doc_text}".strip()
-            elif not extracted_text:
-                extracted_text = raw_bytes.decode("utf-8", errors="ignore").strip()
+            doc_text = await sarvam.extract_document_text(raw_bytes, filename)
+            if doc_text:
+                extracted_text = f"{extracted_text}\n\n{doc_text}".strip()
 
         if not extracted_text:
             raise HTTPException(
@@ -304,80 +251,25 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
         )
 
     sarvam = get_sarvam()
-    sarvam_any = cast(Any, sarvam)
 
     try:
         safe_name = _sanitize_audio_filename(req.output_filename)
         out_path = AUDIO_DIR / safe_name
 
-        narrate_fn = (
-            getattr(sarvam_any, "synthesize_speech", None)
-            or getattr(sarvam_any, "synthesize_narration", None)
-            or getattr(sarvam_any, "text_to_speech", None)
-            or getattr(sarvam_any, "narrate", None)
-        )
-        if not callable(narrate_fn):
-            raise HTTPException(
-                status_code=501,
-                detail="No narration method found on SarvamClient.",
-            )
-
         resolved_speaker = req.speaker or DEFAULT_SPEAKERS[req.language]
-        audio_info = await _call_with_signature_fallback(
-            narrate_fn,
-            [
-                (
-                    (cleaned_text,),
-                    {
-                        "language_code": req.language,
-                        "speaker": resolved_speaker,
-                        "pace": req.pace,
-                    },
-                ),
-                (
-                    (cleaned_text,),
-                    {
-                        "language_code": req.language,
-                        "speaker": resolved_speaker,
-                    },
-                ),
-                (
-                    (cleaned_text,),
-                    {
-                        "language": req.language,
-                        "output_path": out_path,
-                        "speaker": resolved_speaker,
-                    },
-                ),
-                (
-                    (cleaned_text,),
-                    {
-                        "language": req.language,
-                        "output_dir": AUDIO_DIR,
-                        "speaker": resolved_speaker,
-                    },
-                ),
-                ((cleaned_text, req.language), {}),
-                ((cleaned_text,), {}),
-            ],
+        audio = await sarvam.synthesize_speech(
+            cleaned_text,
+            language_code=req.language,
+            speaker=resolved_speaker,
+            pace=req.pace,
         )
-
-        # If synthesize_speech returned raw bytes instead of writing out_path, persist it
-        if isinstance(audio_info, (bytes, bytearray)):
-            out_path.write_bytes(bytes(audio_info))
-            meta: dict[str, Any] = {
-                "bytes_written": len(audio_info),
-                "language": req.language,
-                "speaker": resolved_speaker,
-                "pace": req.pace,
-            }
-        elif isinstance(audio_info, dict):
-            meta = audio_info
-            returned_path = audio_info.get("output_path") or audio_info.get("file_path")
-            if returned_path and Path(returned_path).is_file() and not out_path.exists():
-                out_path.write_bytes(Path(returned_path).read_bytes())
-        else:
-            meta = {}
+        out_path.write_bytes(audio)
+        meta = {
+            "bytes_written": len(audio),
+            "language": req.language,
+            "speaker": resolved_speaker,
+            "pace": req.pace,
+        }
 
         await asyncio.to_thread(_prune_audio_dir)
 
@@ -391,6 +283,10 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
         raise
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ApiError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=f"Sarvam: {_format_api_error(exc.body)}") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Upstream network error: {exc}") from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -442,7 +338,7 @@ async def search_books(q: str, limit: int = 6) -> dict[str, Any]:
                         "source": "openlibrary",
                     })
         return {"status": "ok", "query": query, "results": results, "notice": None}
-    except httpx.HTTPError:
+    except (httpx.HTTPError, ValueError):  # ValueError: non-JSON catalog response
         return {
             "status": "ok",
             "query": query,

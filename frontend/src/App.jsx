@@ -21,6 +21,7 @@ import {
   hasVoiceSupport,
   INDIAN_LANG_GROUPS,
   RangeSlider,
+  Quiz,
   Run,
   Select,
   SlidingTabs,
@@ -48,8 +49,6 @@ const SAMPLES = [
     text: "Every July, before the first rain hits the tiled roofs of Kochi, Meera finds an unstamped envelope tucked inside the brass mailbox. Each letter describes a place she has never visited—yet remembers vividly in her dreams.",
   },
 ];
-
-const OPTION_KEYS = ["A", "B", "C", "D", "E", "F"];
 
 function useLatestTask() {
   const [busy, setBusy] = useState(false);
@@ -204,7 +203,6 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   const [resultLang, setResultLang] = useState("en-IN");
   const [resultMode, setResultMode] = useState("story_and_quiz");
   const [resultKey, setResultKey] = useState(0);
-  const [picked, setPicked] = useState({});
   const [narrationUrl, setNarrationUrl] = useState("");
   const [speaker, setSpeaker] = useState(() => defaultVoiceFor("en-IN"));
   const [pace, setPace] = useState(1.0);
@@ -235,10 +233,6 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   const currentInputsRef = useRef(null);
   currentInputsRef.current = { page, file, language, mode, length };
 
-  const quiz = result?.quiz || [];
-  const answeredCount = quiz.filter((_, i) => picked[i] !== undefined).length;
-  const score = quiz.filter((q, i) => picked[i] === q.answer).length;
-  const allAnswered = quiz.length > 0 && answeredCount === quiz.length;
   const voiceDrawerOpen = voiceOpen && hasVoiceSupport(resultLang);
   const paragraphs = useMemo(
     () => (result?.story || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
@@ -289,7 +283,6 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
     setResultLang(language);
     setResultMode(data.mode || mode);
     setResultKey((k) => k + 1);
-    setPicked({});
     if (data.result?.story) {
       saveRecent({
         id: Date.now(),
@@ -450,7 +443,6 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
                 setResultLang(item.language || "en-IN");
                 setResultMode(item.mode || "story_and_quiz");
                 setResultKey((k) => k + 1);
-                setPicked({});
                 setNarrationUrl("");
               }}
               title={item.story.slice(0, 140)}
@@ -552,88 +544,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
           <ErrorAlert message={narrateTask.error} onDismiss={narrateTask.clearError} />
           <NarrationPlayer key={narrationUrl} url={narrationUrl} filename="ink-n-lens-narration.wav" />
 
-          {quiz.length > 0 && (
-            <div className="quiz-section">
-              <div className="quiz-header">
-                <div className="quiz-title">
-                  <Icon name="award" size={18} />
-                  <h3>Active-recall quiz</h3>
-                </div>
-                <span className="model-badge">{answeredCount} / {quiz.length} answered</span>
-              </div>
-
-              <div className="quiz-progress-track" aria-hidden="true">
-                <div className="quiz-progress-fill" style={{ width: `${(answeredCount / quiz.length) * 100}%` }} />
-              </div>
-
-              {quiz.map((q, i) => {
-                const chosen = picked[i];
-                const isRight = chosen === q.answer;
-                return (
-                  <div className="quiz-card" key={i} style={{ "--stagger": i }}>
-                    <div className="quiz-q">
-                      <span className="quiz-num">{i + 1}</span>
-                      {q.question}
-                    </div>
-                    <div className="options">
-                      {(q.options || []).map((o, idx) => {
-                        let cls = "option-btn";
-                        if (chosen !== undefined) {
-                          if (o === q.answer) cls += " right";
-                          else if (chosen === o) cls += " wrong";
-                        }
-                        return (
-                          <button
-                            key={`${i}-${idx}-${o}`}
-                            type="button"
-                            disabled={chosen !== undefined}
-                            onClick={() => setPicked({ ...picked, [i]: o })}
-                            className={cls}
-                          >
-                            <span className="option-key">{OPTION_KEYS[idx] || idx + 1}</span>
-                            <span>{o}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {chosen !== undefined && (
-                      <div className={`quiz-explain ${isRight ? "ok" : "bad"}`}>
-                        <Icon name={isRight ? "check" : "alert"} size={15} />
-                        <span role="status" aria-live="polite">
-                          {isRight ? "Correct." : `Incorrect. The correct answer is ${q.answer}.`}
-                          {q.explanation ? ` ${q.explanation}` : ""}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-
-              {allAnswered && (
-                <div className={`score-banner ${score === quiz.length ? "perfect" : ""}`}>
-                  <div className="score-main">
-                    <Icon name="award" size={22} />
-                    <div>
-                      <div className="score-num">
-                        Score: {score} / {quiz.length} ({Math.round((score / quiz.length) * 100)}%)
-                      </div>
-                      <div className="note">
-                        {score === quiz.length
-                          ? "Perfect recall — you nailed every question!"
-                          : score >= quiz.length / 2
-                          ? "Solid grasp! Review the notes above to sharpen the rest."
-                          : "Give the story another read and retry for a higher score."}
-                      </div>
-                    </div>
-                  </div>
-                  <button type="button" className="chip" onClick={() => setPicked({})}>
-                    <Icon name="refresh" size={14} />
-                    <span>Retry quiz</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+          <Quiz key={resultKey} quiz={result.quiz} />
         </div>
       )}
     </div>

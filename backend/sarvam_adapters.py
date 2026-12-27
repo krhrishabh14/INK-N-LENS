@@ -140,7 +140,10 @@ def chat(body: ChatIn):
     system = "You are Ink n Lens, a warm, engaging reading companion. Give clear, well-paced answers matched to the reader's question."
     if body.context:
         system += f"\n\nThe reader is studying this passage:\n{body.context[:6000]}"
-    return {"reply": ask("sarvam-105b", [{"role": "system", "content": system}, *body.messages[-10:]])}
+    history = body.messages[-10:]
+    while len(history) > 1 and history[0].get("role") != "user":
+        history = history[1:]  # a trimmed window must not open on an assistant turn
+    return {"reply": ask("sarvam-105b", [{"role": "system", "content": system}, *history])}
 
 
 # 2. Token Factory -----------------------------------------------------------

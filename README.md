@@ -128,7 +128,7 @@ INK-N-LENS-BY-SARVAM-AI/
 ```
 
 * **Frontend (`frontend/src/`):** React + Vite app deployed on Vercel (`ink-n-lens-by-sarvam-ai.vercel.app`) with modular API helpers (`api.js`), inline SVG icons (`icons.jsx`), shared UI & language/voice registries (`ui.jsx`), editorial manuscript desk + active-recall quiz + `/narrate` playback (`App.jsx`), and the categorized 11-tool Sarvam studio (`tools.jsx`).
-* **Backend (`backend/main.py`):** FastAPI service with dual-CWD imports (`backend.*` and local `backend/`), explicit `CORS_ORIGINS` allowlisting, signature-aware fallbacks (`_maybe_await`, `_call_with_signature_fallback`, `_supports_kwarg`), proper `language_code` + `speaker` + `pace` forwarding to `synthesize_speech`, and safe WAV/MP3 streaming from `backend/generated_audio/`.
+* **Backend (`backend/main.py`):** FastAPI service with dual-CWD imports (`backend.*` and local `backend/`), explicit `CORS_ORIGINS` allowlisting, proper `language_code` + `speaker` + `pace` forwarding to `synthesize_speech`, and safe WAV/MP3 streaming from `backend/generated_audio/`.
 * **Client & Adapters (`backend/sarvam_client.py`, `backend/sarvam_adapters.py`):** Wraps document extraction, Sarvam 105B story/quiz generation across all 23 `LANGUAGE_NAMES`, Bulbul TTS narration with `DEFAULT_SPEAKERS` for all 11 voice languages, and the `/sarvam/*` routes.
 
 ---

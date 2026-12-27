@@ -26,7 +26,7 @@ import {
 /** Return the text in the wanted language, translating it first if needed. */
 async function inLanguage(text, target, onStep) {
   onStep?.(0);
-  const { language } = await api("/sarvam/detect", { text });
+  const { language } = await api("/sarvam/detect", { text: text.slice(0, 1000) });
   const source = language || "en-IN";
   if (source === target) return text;
   onStep?.(1);
@@ -82,7 +82,7 @@ function Sarvam105B({ page, setPage, notify }) {
         <div className="wide" style={{ display: "grid", gap: 8 }}>
           <div className="row" style={{ justifyContent: "space-between" }}>
             <span className="note">{msgs.length} {msgs.length === 1 ? "message" : "messages"}</span>
-            <button type="button" className="text-btn" onClick={() => setMsgs([])}>
+            <button type="button" className="text-btn" disabled={task.busy} onClick={() => setMsgs([])}>
               <Icon name="trash" size={14} /> Clear chat
             </button>
           </div>
@@ -379,7 +379,10 @@ function Translate({ page, setPage, notify }) {
   const anyBusy = a.busy || b.busy || c.busy;
   const anyErr = a.error || b.error || c.error;
 
-  const send = async (path) => (await api(path, { text: page, source, target }));
+  // Backend rejects text over these sizes; detect and transliterate only use 1,000 chars.
+  const tooLong = page.length > 10000;
+  const send = async (path) =>
+    api(path, { text: page.slice(0, path === "/sarvam/translate" ? 10000 : 1000), source, target });
   const swap = () => {
     setSource(target);
     setTarget(source);
@@ -434,6 +437,8 @@ function Translate({ page, setPage, notify }) {
           {c.busy ? "Detecting…" : "Detect language"}
         </button>
       </div>
+
+      {tooLong && <p className="note wide">Translate covers the first 10,000 characters of your page.</p>}
 
       <ErrorAlert
         message={anyErr}
@@ -582,6 +587,9 @@ function VoiceAgent({ page }) {
   );
 }
 
+// Dubbing uses "or-IN" for Odia; the other Sarvam APIs use "od-IN".
+const DUB_LANGS = LANGS.map(([c, l]) => [c === "od-IN" ? "or-IN" : c, l]);
+
 function ContentStudio({ page }) {
   const [tab, setTab] = useState("dub");
   const [file, setFile] = useState(null);
@@ -596,10 +604,8 @@ function ContentStudio({ page }) {
   const dub = useTask(), clone = useTask();
 
   const swap = () => {
-    const nextSource = target === "or-IN" ? "od-IN" : target;
-    const nextTarget = source === "od-IN" ? "or-IN" : source;
-    setSource(nextSource);
-    setTarget(nextTarget);
+    setSource(target);
+    setTarget(source);
   };
 
   return (
@@ -622,11 +628,11 @@ function ContentStudio({ page }) {
         {tab === "dub" ? (
         <>
           <div className="lang-swap-row wide">
-            <Select label="From" value={source} onChange={setSource} />
+            <Select label="From" value={source} onChange={setSource} options={DUB_LANGS} />
             <button type="button" className="swap-btn" onClick={swap} title="Swap languages" aria-label="Swap dubbing languages">
               <Icon name="swap" size={16} />
             </button>
-            <Select label="To" value={target} onChange={setTarget} options={LANGS.map(([c, l]) => [c === "od-IN" ? "or-IN" : c, l])} />
+            <Select label="To" value={target} onChange={setTarget} options={DUB_LANGS} />
           </div>
           <div className="wide">
             <DropZone
@@ -663,7 +669,7 @@ function ContentStudio({ page }) {
         </>
       ) : (
         <>
-          <Select label="Target language for your page" value={target} onChange={setTarget} options={LANGS.map(([c, l]) => [c === "od-IN" ? "or-IN" : c, l])} />
+          <Select label="Target language for your page" value={target} onChange={setTarget} options={DUB_LANGS} />
           <AudioPicker file={sample} onFile={setSample} maxSeconds={15} />
           <label className={`wide consent-box ${consent ? "checked" : ""}`}>
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />

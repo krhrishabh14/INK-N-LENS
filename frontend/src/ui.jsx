@@ -585,3 +585,97 @@ export function Toast({ message }) {
     </div>
   );
 }
+
+const OPTION_KEYS = ["A", "B", "C", "D", "E", "F"];
+
+/** Active-recall quiz. Remount (via key) to reset answers for a new story. */
+export function Quiz({ quiz = [] }) {
+  const [picked, setPicked] = useState({});
+  if (!quiz.length) return null;
+  const answeredCount = quiz.filter((_, i) => picked[i] !== undefined).length;
+  const score = quiz.filter((q, i) => picked[i] === q.answer).length;
+  const allAnswered = answeredCount === quiz.length;
+
+  return (
+    <div className="quiz-section">
+      <div className="quiz-header">
+        <div className="quiz-title">
+          <Icon name="award" size={18} />
+          <h3>Active-recall quiz</h3>
+        </div>
+        <span className="model-badge">{answeredCount} / {quiz.length} answered</span>
+      </div>
+
+      <div className="quiz-progress-track" aria-hidden="true">
+        <div className="quiz-progress-fill" style={{ width: `${(answeredCount / quiz.length) * 100}%` }} />
+      </div>
+
+      {quiz.map((q, i) => {
+        const chosen = picked[i];
+        const isRight = chosen === q.answer;
+        return (
+          <div className="quiz-card" key={i} style={{ "--stagger": i }}>
+            <div className="quiz-q">
+              <span className="quiz-num">{i + 1}</span>
+              {q.question}
+            </div>
+            <div className="options">
+              {(q.options || []).map((o, idx) => {
+                let cls = "option-btn";
+                if (chosen !== undefined) {
+                  if (o === q.answer) cls += " right";
+                  else if (chosen === o) cls += " wrong";
+                }
+                return (
+                  <button
+                    key={`${i}-${idx}-${o}`}
+                    type="button"
+                    disabled={chosen !== undefined}
+                    onClick={() => setPicked({ ...picked, [i]: o })}
+                    className={cls}
+                  >
+                    <span className="option-key">{OPTION_KEYS[idx] || idx + 1}</span>
+                    <span>{o}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {chosen !== undefined && (
+              <div className={`quiz-explain ${isRight ? "ok" : "bad"}`}>
+                <Icon name={isRight ? "check" : "alert"} size={15} />
+                <span role="status" aria-live="polite">
+                  {isRight ? "Correct." : `Incorrect. The correct answer is ${q.answer}.`}
+                  {q.explanation ? ` ${q.explanation}` : ""}
+                </span>
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {allAnswered && (
+        <div className={`score-banner ${score === quiz.length ? "perfect" : ""}`}>
+          <div className="score-main">
+            <Icon name="award" size={22} />
+            <div>
+              <div className="score-num">
+                Score: {score} / {quiz.length} ({Math.round((score / quiz.length) * 100)}%)
+              </div>
+              <div className="note">
+                {score === quiz.length
+                  ? "Perfect recall — you nailed every question!"
+                  : score >= quiz.length / 2
+                  ? "Solid grasp! Review the notes above to sharpen the rest."
+                  : "Give the story another read and retry for a higher score."}
+              </div>
+            </div>
+          </div>
+          <button type="button" className="chip" onClick={() => setPicked({})}>
+            <Icon name="refresh" size={14} />
+            <span>Retry quiz</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

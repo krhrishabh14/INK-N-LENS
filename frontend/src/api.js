@@ -2,7 +2,10 @@ export const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://ink-n-len
   .trim()
   .replace(/\/+$/, "");
 
-export async function api(path, body, { timeoutMs = 120000, signal } = {}) {
+// Story generation (with its retry) and long narrations can outlast the default.
+const SLOW_PATHS = ["/process", "/books/story", "/narrate"];
+
+export async function api(path, body, { timeoutMs = SLOW_PATHS.includes(path) ? 300000 : 120000, signal } = {}) {
   const isForm = body instanceof FormData;
   const ctrl = new AbortController();
   const abortFromSignal = () => ctrl.abort();
@@ -50,7 +53,7 @@ export async function api(path, body, { timeoutMs = 120000, signal } = {}) {
     const detail = typeof data.detail === "string"
       ? data.detail
       : data.detail ? JSON.stringify(data.detail) : "";
-    throw new Error(res.status === 404
+    throw new Error(res.status === 404 && detail === "Not Found"
       ? "Route not found on the backend. Redeploy the updated backend, or set VITE_API_BASE_URL."
       : detail || `Request failed (${res.status})`);
   }
@@ -62,7 +65,7 @@ export async function checkHealth({ signal } = {}) {
   const abortFromSignal = () => ctrl.abort();
   if (signal?.aborted) ctrl.abort();
   else signal?.addEventListener("abort", abortFromSignal, { once: true });
-  const timer = setTimeout(() => ctrl.abort(), 8000);
+  const timer = setTimeout(() => ctrl.abort(), 60000); // free-tier hosts can take ~50s to wake
   const started = performance.now();
   try {
     const res = await fetch(`${API_BASE}/health`, { signal: ctrl.signal });
