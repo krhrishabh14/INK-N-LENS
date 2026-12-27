@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 import base64
 import io
 import json
@@ -349,9 +349,31 @@ class SarvamClient:
             "Could not read this PDF. It may be corrupted or password-protected."
         ) from exc
       if not text:
-        raise ValueError(
-            "Could not extract readable text from this PDF (it may be scanned)."
-        )
+          # Try automatic OCR via Sarvam Document AI (async parse job)
+          try:
+              import httpx
+              async with httpx.AsyncClient(timeout=60.0) as client:
+                  resp = await client.post(
+                      "https://api.sarvam.ai/doc-ai/v1/job/parse",
+                      headers={"api-subscription-key": self.api_key},
+                      files={"file": (filename or "document.pdf", file_bytes, "application/pdf")},
+                      data={"language": "en-IN", "output_format": "md"},
+                  )
+                  if resp.status_code < 400:
+                      job_id = resp.json().get("job_id")
+                      if job_id:
+                          raise ValueError(
+                              f"This PDF is scanned. We started a Sarvam Document AI job ({job_id}) - " 
+                              "open the Document AI tile on the right to parse and extract its text."
+                          )
+          except ValueError:
+              raise
+          except Exception:
+              pass
+          raise ValueError(
+              "Could not extract readable text from this PDF (it appears to be scanned). "
+              "Use the Document AI tile on the right to OCR it with Sarvam Vision."
+          )
       return text[:MAX_STORY_INPUT_CHARS].strip()
 
     raise ValueError(f"Unsupported file type: {filename}")
