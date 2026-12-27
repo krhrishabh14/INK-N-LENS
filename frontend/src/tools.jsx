@@ -780,7 +780,7 @@ function Cowork({ page, notify }) {
       </div>
       <Area label="Goal for the agent" rows={2} value={goal} onChange={setGoal} />
       <div className="wide row">
-        <button type="button" className="btn-primary" onClick={runCowork} disabled={loading}>
+        <button type="button" className="btn-secondary" onClick={runCowork} disabled={loading}>
           {loading ? "Running Cowork..." : "Run with Sarvam API"}
         </button>
       </div>
@@ -811,3 +811,4 @@ export const TOOLS = [
   ["studio", "Content Studio", "Dub clips or read your page in a cloned voice.", "film", "#6678f5", ContentStudio, "agents", "dub & clone"],
   ["cowork", "Cowork", "Run a live Sarvam-105B task planner & deliverable builder.", "handshake", "#7eb818", Cowork, "agents", "live API"],
 ];
+
