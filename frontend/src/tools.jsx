@@ -23,6 +23,17 @@ import {
   VOICE_LANGS,
 } from "./ui.jsx";
 
+function safeDownloadUrl(value) {
+  if (typeof value !== "string" || !value.trim() || value.length > 4096) return "";
+  try {
+    const url = new URL(value, window.location.origin);
+    if (url.username || url.password) return "";
+    return url.protocol === "https:" || url.origin === window.location.origin ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
 /** Return the text in the wanted language, translating it first if needed. */
 async function inLanguage(text, target, onStep) {
   onStep?.(0);
@@ -517,7 +528,7 @@ function VoiceAgent({ page }) {
   const [audio, setAudio] = useState("");
   const [step, setStep] = useState(-1);
   const task = useTask();
-  const hosted = import.meta.env.VITE_VOICE_AGENT_URL;
+  const hosted = safeDownloadUrl(import.meta.env.VITE_VOICE_AGENT_URL);
 
   return (
     <>
@@ -651,8 +662,9 @@ function ContentStudio({ page }) {
               setUrl(""); setStatus("uploading");
               const { job_id } = await api("/sarvam/dubbing", form({ file, source, target }));
               const done = await poll(`/sarvam/dubbing/${job_id}`, setStatus, dub.alive);
-              if (!done.url) throw new Error(done.error || "Dubbing failed.");
-              setUrl(done.url);
+              const downloadUrl = safeDownloadUrl(done.url);
+              if (!downloadUrl) throw new Error(done.error || "Dubbing returned an invalid download link.");
+              setUrl(downloadUrl);
             }}
           >
             Start dubbing
@@ -660,7 +672,7 @@ function ContentStudio({ page }) {
           {dub.busy && <p className="note wide">Status: <b>{status || "uploading"}</b> — this can take a few minutes.</p>}
           {url && (
             <div className="player-card wide">
-              <a className="run" style={{ textDecoration: "none", minHeight: 38, padding: "8px 18px" }} href={url} target="_blank" rel="noreferrer">
+              <a className="run" style={{ textDecoration: "none", minHeight: 38, padding: "8px 18px" }} href={url} target="_blank" rel="noopener noreferrer">
                 <Icon name="download" size={15} />
                 <span>Download dubbed audio</span>
               </a>

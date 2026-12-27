@@ -426,3 +426,7 @@ async def get_audio(filename: str) -> FileResponse:
 
 
 app.include_router(sarvam_router)
+from routers import voice_agent, cowork
+
+app.include_router(voice_agent.router)
+app.include_router(cowork.router)
