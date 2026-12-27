@@ -264,6 +264,19 @@ export const Icon = ({ name, size = 18, strokeWidth = 1.75, className = "" }) =>
           <path d="m9 12 2 2 4-4" />
         </svg>
       );
+    case "search":
+      return (
+        <svg {...p}>
+          <circle cx="11" cy="11" r="7" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
+      );
+    case "headphones":
+      return (
+        <svg {...p}>
+          <path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" />
+        </svg>
+      );
     default:
       return null;
   }

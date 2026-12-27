@@ -9,6 +9,7 @@ import {
   loadStorage,
   saveStorage,
 } from "./api.js";
+import BookAudio from "./BookAudio.jsx";
 import { BrandMark, Icon } from "./icons.jsx";
 import { TOOL_CATEGORIES, TOOLS } from "./tools.jsx";
 import {
@@ -24,6 +25,7 @@ import {
   Run,
   Select,
   SlidingTabs,
+  STORY_LENGTHS,
   STORY_MODES,
   Toast,
   useTask,
@@ -52,6 +54,7 @@ const OPTION_KEYS = ["A", "B", "C", "D", "E", "F"];
 function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   const [language, setLanguage] = useState("en-IN");
   const [mode, setMode] = useState("story_and_quiz");
+  const [length, setLength] = useState("medium");
   const [file, setFile] = useState(null);
   const [result, setResult] = useState(null);
   const [resultLang, setResultLang] = useState("en-IN");
@@ -68,6 +71,8 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
 
   const words = useMemo(() => countWords(page), [page]);
   const readMins = Math.max(1, Math.ceil(words / 200));
+  const storyWords = useMemo(() => countWords(result?.story || ""), [result?.story]);
+  const storyListenMins = Math.max(1, Math.round(storyWords / 145));
 
   const quiz = result?.quiz || [];
   const answeredCount = quiz.filter((_, i) => picked[i] !== undefined).length;
@@ -93,7 +98,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   const generate = async () => {
     setNarrationUrl("");
     narrateTask.clearError();
-    const data = await api("/process", form({ ...(file ? { file } : { text: page }), language, mode }));
+    const data = await api("/process", form({ ...(file ? { file } : { text: page }), language, mode, length }));
     setResult(data.result);
     setResultLang(language);
     setResultMode(data.mode || mode);
@@ -127,7 +132,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   const modeLabel = STORY_MODES.find(([id]) => id === resultMode)?.[1] || "Story + Quiz";
 
   return (
-    <section className="page sheet sticky-desk">
+    <div className="page">
       <div className="section-head">
         <div className="section-title-group">
           <span className="badge-icon" style={{ "--c": "var(--accent)" }}>
@@ -217,6 +222,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
           <Select label="Story language (23 Indian languages)" value={language} onChange={setLanguage} groups={INDIAN_LANG_GROUPS} />
           <Select label="Story style" value={mode} onChange={setMode} options={STORY_MODES} />
         </div>
+        <Select label="Story length" value={length} onChange={setLength} options={STORY_LENGTHS} />
       </div>
 
       <div className="run-row">
@@ -271,6 +277,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
         <div className="story-card" key={resultKey}>
           <div className="story-meta-row">
             <span className="model-badge">{modeLabel}</span>
+            <span className="model-badge">{storyWords} words · ~{storyListenMins} min listen</span>
             <span className="model-badge">{resultLang}</span>
           </div>
 
@@ -418,7 +425,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
           )}
         </div>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -471,6 +478,7 @@ export default function App() {
   });
   const [history, setHistory] = useState([]);
   const [active, setActive] = useState("105b");
+  const [deskTab, setDeskTab] = useState("page");
   const [direction, setDirection] = useState("right");
   const [category, setCategory] = useState("all");
   const [toast, setToast] = useState("");
@@ -660,13 +668,47 @@ export default function App() {
       </header>
 
       <div className="layout">
-        <Story
-          page={page}
-          setPageWithUndo={setPageWithUndo}
-          canUndo={history.length > 0}
-          onUndo={handleUndo}
-          notify={notify}
-        />
+        <section className="sheet sticky-desk desk-left">
+          <SlidingTabs
+            items={[
+              ["page", "Paste / Upload"],
+              ["book", "Search a Book"],
+            ]}
+            value={deskTab}
+            onChange={setDeskTab}
+            className="subtabs desk-mode-tabs"
+            tabClassName="subtab"
+            ariaLabel="Reader mode"
+          />
+          <div className="desk-mode-stage">
+            <div
+              className={`desk-pane ${deskTab === "page" ? "is-active" : "is-inactive"}`}
+              data-dir="left"
+              aria-hidden={deskTab !== "page"}
+            >
+              <Story
+                page={page}
+                setPageWithUndo={setPageWithUndo}
+                canUndo={history.length > 0}
+                onUndo={handleUndo}
+                notify={notify}
+              />
+            </div>
+            <div
+              className={`desk-pane ${deskTab === "book" ? "is-active" : "is-inactive"}`}
+              data-dir="right"
+              aria-hidden={deskTab !== "book"}
+            >
+              <BookAudio
+                onSendToPage={(text) => {
+                  sendToPage(text);
+                  setDeskTab("page");
+                }}
+                notify={notify}
+              />
+            </div>
+          </div>
+        </section>
 
         <div className="desk">
           <div className="studio-rail">

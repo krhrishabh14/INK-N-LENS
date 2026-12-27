@@ -19,26 +19,55 @@ MAX_TTS_CHARS = 490  # Safe margin under the 500-char bulbul:v4-pro limit (tags 
 MAX_TTS_SEGMENTS = 10  # Well below bulbul:v4-pro's 24-segment limit per request
 MAX_TTS_CONCURRENCY = 3
 MAX_STORY_INPUT_CHARS = 12000
+OPENLIBRARY_BASE = "https://openlibrary.org"
+OPENLIBRARY_COVERS = "https://covers.openlibrary.org/b/id"
+
+STORY_LENGTHS = {
+    "short": {
+        "label": "Short (~300w)",
+        "target_words": 300,
+        "min_words": 190,
+        "paragraphs": "3 to 4 flowing paragraphs",
+    },
+    "medium": {
+        "label": "Medium (~550w)",
+        "target_words": 550,
+        "min_words": 340,
+        "paragraphs": "5 to 7 vivid paragraphs",
+    },
+    "long": {
+        "label": "Long (~900w)",
+        "target_words": 900,
+        "min_words": 560,
+        "paragraphs": "7 to 10 immersive paragraphs",
+    },
+    "epic": {
+        "label": "Epic (~1300w)",
+        "target_words": 1300,
+        "min_words": 820,
+        "paragraphs": "10 to 14 richly paced paragraphs",
+    },
+}
 
 STORY_MODES = {
     "story_and_quiz": {
         "label": "Story + Quiz",
-        "style": "a vivid 150-word spoken-word story",
+        "style": "a vivid, richly detailed spoken-word story with sensory imagery, emotional beats, and natural pacing",
         "include_quiz": True,
     },
     "cinematic": {
         "label": "Cinematic + Quiz",
-        "style": "a dramatic, sensory 180-word cinematic scene with crisp imagery and rhythm",
+        "style": "a dramatic, atmospheric cinematic retelling with strong scene-setting, dialogue moments, and vivid rhythm",
         "include_quiz": True,
     },
     "eli5": {
         "label": "Simple & Clear + Quiz",
-        "style": "a warm, crystal-clear 140-word story easy enough for a 10-year-old to grasp immediately",
+        "style": "a warm, engaging, crystal-clear story easy enough for a 10-year-old to love while still feeling complete and memorable",
         "include_quiz": True,
     },
     "story_only": {
         "label": "Story Only",
-        "style": "a richly crafted 220-word narrative retelling with clear pacing and memorable imagery",
+        "style": "a richly crafted, uninterrupted narrative retelling with clear arc, atmosphere, and a resonant ending",
         "include_quiz": False,
     },
 }
@@ -295,28 +324,177 @@ class SarvamClient:
 
     raise ValueError(f"Unsupported file type: {filename}")
 
+  async def fetch_book_results(self, query: str, limit: int = 6) -> list[dict]:
+    """Searches Open Library for matching books with cover art and metadata."""
+    q = query.strip()
+    if not q:
+      return []
+    client = self._get_http_client()
+    params = {
+        "q": q,
+        "limit": max(1, min(limit, 12)),
+        "fields": "key,title,author_name,first_publish_year,cover_i,subject,first_sentence,edition_count",
+    }
+    resp = await client.get(
+        f"{OPENLIBRARY_BASE}/search.json",
+        params=params,
+        headers={"User-Agent": "InkNLens/1.2 (Sarvam Hackathon)"},
+        timeout=8.0,
+    )
+    resp.raise_for_status()
+    docs = resp.json().get("docs") or []
+    results: list[dict] = []
+    for doc in docs:
+      title = str(doc.get("title") or "").strip()
+      if not title:
+        continue
+      authors = doc.get("author_name") or []
+      author = ", ".join(str(a).strip() for a in authors[:2] if a) or "Unknown Author"
+      cover_id = doc.get("cover_i")
+      subjects = [str(s).strip() for s in (doc.get("subject") or [])[:4] if s]
+      first_sent = doc.get("first_sentence")
+      if isinstance(first_sent, list):
+        snippet = str(first_sent[0]).strip() if first_sent else ""
+      elif isinstance(first_sent, dict):
+        snippet = str(first_sent.get("value") or "").strip()
+      else:
+        snippet = str(first_sent or "").strip()
+      results.append({
+          "id": str(doc.get("key") or f"title:{title}"),
+          "title": title,
+          "author": author,
+          "year": doc.get("first_publish_year"),
+          "cover_url": f"{OPENLIBRARY_COVERS}/{cover_id}-M.jpg" if cover_id else None,
+          "subjects": subjects,
+          "snippet": snippet[:240],
+          "source": "openlibrary",
+      })
+    return results
+
+  async def fetch_book_description(self, book_key: str | None) -> str:
+    """Optionally fetches a book's synopsis from Open Library to ground story generation."""
+    if not book_key or not book_key.startswith("/works/"):
+      return ""
+    try:
+      client = self._get_http_client()
+      resp = await client.get(
+          f"{OPENLIBRARY_BASE}{book_key}.json",
+          headers={"User-Agent": "InkNLens/1.2 (Sarvam Hackathon)"},
+          timeout=6.0,
+      )
+      if resp.status_code != 200:
+        return ""
+      data = resp.json()
+      desc = data.get("description")
+      if isinstance(desc, dict):
+        desc = desc.get("value")
+      text = str(desc or "").strip()
+      return text[:2000]
+    except Exception:
+      return ""
+
+  async def _call_sarvam_json(
+      self,
+      prompt: str,
+      temperature: float = 0.7,
+      debug_tag: str = "story",
+      min_story_words: int = 0,
+  ) -> dict:
+    """Calls Sarvam 105B expecting a JSON object with a non-empty 'story' field."""
+    client = self._get_http_client()
+    last_finish_reason = None
+    best_parsed: dict | None = None
+    best_word_count = -1
+
+    for attempt in range(2):
+      user_prompt = prompt
+      if attempt == 1 and best_parsed is not None and min_story_words > 0:
+        user_prompt = (
+            f"{prompt}\n\n"
+            f"IMPORTANT: Your previous draft was too short ({best_word_count} words). "
+            f"Write a much fuller, richer story of AT LEAST {min_story_words} words, "
+            "developing scenes, atmosphere, character feelings, dialogue, and ending thoroughly."
+        )
+      payload = {
+          "model": "sarvam-105b",
+          "messages": [{"role": "user", "content": user_prompt}],
+          "temperature": temperature,
+          "max_tokens": 8192,
+          "reasoning_effort": "low",
+      }
+      resp = await client.post(
+          f"{BASE_URL}/v1/chat/completions",
+          headers=self.headers,
+          json=payload,
+      )
+      resp.raise_for_status()
+      data = resp.json()
+      choice = data["choices"][0]
+      msg = choice["message"]
+      last_finish_reason = choice.get("finish_reason")
+
+      raw = _clean_llm_output(msg.get("content") or "")
+      if not raw:
+        print(f"[Sarvam 105B debug] {debug_tag} attempt={attempt + 1} empty finish_reason={last_finish_reason}")
+        continue
+
+      parsed = _extract_json_object(raw)
+      if parsed and isinstance(parsed.get("story"), str) and parsed["story"].strip():
+        word_count = len(parsed["story"].split())
+        print(
+            f"[Sarvam 105B debug] {debug_tag} attempt={attempt + 1} "
+            f"words={word_count} finish_reason={last_finish_reason}"
+        )
+        if word_count > best_word_count:
+          best_parsed = parsed
+          best_word_count = word_count
+        if min_story_words <= 0 or word_count >= min_story_words:
+          return parsed
+        continue
+
+      if attempt == 1 and best_parsed is None:
+        return {"story": raw, "quiz": []}
+
+    if best_parsed is not None:
+      return best_parsed
+
+    raise ValueError(
+        "Sarvam 105B returned empty final content "
+        f"(finish_reason={last_finish_reason})."
+    )
+
   async def reimagine_story(
       self,
       text: str,
       language_code: str = "en-IN",
       mode: str = "story_and_quiz",
+      length: str = "medium",
   ) -> dict:
     """
-        Calls Sarvam 105B to rewrite dense text into a styled story (+ optional 3 structured
-        MCQ quiz cards) in the requested language. Retries once automatically on empty/invalid output.
+        Calls Sarvam 105B to rewrite dense text into a rich, full-length styled story
+        (+ optional 3 structured MCQ quiz cards) in the requested language.
         """
     lang_name = LANGUAGE_NAMES.get(language_code, "English")
     mode_cfg = STORY_MODES.get(mode, STORY_MODES["story_and_quiz"])
+    len_cfg = STORY_LENGTHS.get(length, STORY_LENGTHS["medium"])
     include_quiz = mode_cfg["include_quiz"]
     clipped_text = text.strip()[:MAX_STORY_INPUT_CHARS]
 
+    length_rules = (
+        f"Target length: approximately {len_cfg['target_words']} words "
+        f"(at least {len_cfg['min_words']} words, structured across {len_cfg['paragraphs']}). "
+        "Do NOT summarize briefly—fully unfold scenes, setting, conflict, emotional texture, "
+        "and a satisfying closing beat. Separate paragraphs with blank lines (\\n\\n)."
+    )
+
     if include_quiz:
       prompt = (
-          f"Rewrite the passage below as {mode_cfg['style']} in {lang_name}, "
-          f"and create 3 multiple-choice active-recall quiz questions based on it in {lang_name}.\n\n"
+          f"Rewrite and expand the passage below into {mode_cfg['style']} in {lang_name}.\n"
+          f"{length_rules}\n"
+          f"Also create 3 multiple-choice active-recall quiz questions based on the story in {lang_name}.\n\n"
           "Respond with ONLY valid JSON in this exact format (no Markdown code fences, no extra text):\n"
           "{\n"
-          '  "story": "The vivid spoken-word story as plain text...",\n'
+          '  "story": "Paragraph 1...\\n\\nParagraph 2...\\n\\nParagraph 3...",\n'
           '  "quiz": [\n'
           "    {\n"
           '      "question": "Question text?",\n'
@@ -330,58 +508,104 @@ class SarvamClient:
       )
     else:
       prompt = (
-          f"Rewrite the passage below as {mode_cfg['style']} in {lang_name}.\n\n"
+          f"Rewrite and expand the passage below into {mode_cfg['style']} in {lang_name}.\n"
+          f"{length_rules}\n\n"
           "Respond with ONLY valid JSON in this exact format (no Markdown code fences, no extra text):\n"
           "{\n"
-          '  "story": "The crafted story as plain text (use blank lines between paragraphs)...",\n'
+          '  "story": "Paragraph 1...\\n\\nParagraph 2...\\n\\nParagraph 3...",\n'
           '  "quiz": []\n'
           "}\n\n"
           f"Passage:\n{clipped_text}"
       )
 
-    payload = {
-        "model": "sarvam-105b",
-        "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0.65 if mode == "cinematic" else 0.6,
-        "max_tokens": 8192,
-        "reasoning_effort": "low",
-    }
-    client = self._get_http_client()
-    last_finish_reason = None
-    for attempt in range(2):
-      resp = await client.post(
-          f"{BASE_URL}/v1/chat/completions",
-          headers=self.headers,
-          json=payload,
-      )
-      resp.raise_for_status()
-      data = resp.json()
-      choice = data["choices"][0]
-      msg = choice["message"]
-      last_finish_reason = choice.get("finish_reason")
-      print(
-          f"[Sarvam 105B debug] attempt={attempt + 1} lang={language_code} "
-          f"mode={mode} finish_reason={last_finish_reason}"
-      )
-
-      raw = _clean_llm_output(msg.get("content") or "")
-      if not raw:
-        continue
-
-      parsed = _extract_json_object(raw)
-      if parsed and isinstance(parsed.get("story"), str) and parsed["story"].strip():
-        return {
-            "story": parsed["story"].strip(),
-            "quiz": _normalize_quiz(parsed.get("quiz")) if include_quiz else [],
-        }
-
-      if attempt == 1:
-        return {"story": raw, "quiz": []}
-
-    raise ValueError(
-        "Sarvam 105B returned empty final content "
-        f"(finish_reason={last_finish_reason})."
+    parsed = await self._call_sarvam_json(
+        prompt,
+        temperature=0.72 if mode == "cinematic" else 0.68,
+        debug_tag=f"lang={language_code} mode={mode} len={length}",
+        min_story_words=len_cfg["min_words"],
     )
+    return {
+        "story": str(parsed.get("story") or "").strip(),
+        "quiz": _normalize_quiz(parsed.get("quiz")) if include_quiz else [],
+    }
+
+  async def generate_book_audio_story(
+      self,
+      title: str,
+      author: str = "",
+      language_code: str = "en-IN",
+      length: str = "medium",
+      style: str = "cinematic",
+      book_key: str | None = None,
+      chapter_hint: str = "",
+  ) -> dict:
+    """
+        Crafts an original, engaging spoken-word audio story retelling of a book
+        searched by name, optionally grounded with Open Library metadata.
+        """
+    lang_name = LANGUAGE_NAMES.get(language_code, "English")
+    mode_cfg = STORY_MODES.get(style, STORY_MODES["cinematic"])
+    len_cfg = STORY_LENGTHS.get(length, STORY_LENGTHS["medium"])
+    synopsis = await self.fetch_book_description(book_key)
+    author_line = f" by {author.strip()}" if author.strip() else ""
+    focus_line = f"\nFocus especially on: {chapter_hint.strip()}" if chapter_hint.strip() else ""
+    context_block = f"\nReference synopsis (for factual grounding):\n{synopsis}\n" if synopsis else ""
+
+    prompt = (
+        f"You are a master audiobook storyteller. Craft an original, engaging spoken-word "
+        f"audio story retelling of the book \"{title.strip()}\"{author_line} in {lang_name}.\n"
+        f"Style: {mode_cfg['style']}.\n"
+        f"Target length: approximately {len_cfg['target_words']} words "
+        f"(at least {len_cfg['min_words']} words across {len_cfg['paragraphs']}).\n"
+        "Rules:\n"
+        "- Write specifically to be HEARD aloud: smooth sentences, vivid sensory openings, "
+        "natural dramatic pauses, and compelling storytelling momentum.\n"
+        "- Capture the real spirit, characters, central arc, and key ideas of the book in original prose "
+        "(do not quote verbatim copyrighted passages or fabricate unrelated plots).\n"
+        "- If the book is non-fiction, weave its core ideas into a gripping narrative journey with concrete examples.\n"
+        "- Separate paragraphs with blank lines (\\n\\n). No markdown headings or bullet symbols inside \"story\".\n"
+        f"{focus_line}{context_block}\n"
+        "Respond with ONLY valid JSON in this exact format (no Markdown code fences, no extra text):\n"
+        "{\n"
+        '  "chapter_title": "An evocative title for this audio retelling",\n'
+        '  "tagline": "A crisp 1-sentence teaser line",\n'
+        '  "story": "Paragraph 1...\\n\\nParagraph 2...\\n\\nParagraph 3...",\n'
+        '  "key_takeaways": ["Takeaway 1", "Takeaway 2", "Takeaway 3"],\n'
+        '  "quiz": [\n'
+        "    {\n"
+        '      "question": "Question text?",\n'
+        '      "options": ["Option A", "Option B", "Option C", "Option D"],\n'
+        '      "answer": "Option A",\n'
+        '      "explanation": "Brief 1-sentence explanation."\n'
+        "    }\n"
+        "  ]\n"
+        "}"
+    )
+
+    parsed = await self._call_sarvam_json(
+        prompt,
+        temperature=0.72,
+        debug_tag=f"book='{title[:30]}' lang={language_code} len={length}",
+        min_story_words=len_cfg["min_words"],
+    )
+    raw_takeaways = parsed.get("key_takeaways")
+    takeaways = (
+        [str(t).strip() for t in raw_takeaways if str(t).strip()][:5]
+        if isinstance(raw_takeaways, list)
+        else []
+    )
+    return {
+        "title": title.strip(),
+        "author": author.strip() or "Unknown Author",
+        "chapter_title": str(parsed.get("chapter_title") or title.strip()).strip(),
+        "tagline": str(parsed.get("tagline") or "").strip(),
+        "story": str(parsed.get("story") or "").strip(),
+        "key_takeaways": takeaways,
+        "quiz": _normalize_quiz(parsed.get("quiz")),
+        "length": length if length in STORY_LENGTHS else "medium",
+        "style": style if style in STORY_MODES else "cinematic",
+        "language": language_code,
+    }
 
   def _synthesize_chunk_sync(
       self,

@@ -20,6 +20,7 @@ try:
     from backend.sarvam_client import (
         DEFAULT_SPEAKERS,
         LANGUAGE_NAMES,
+        STORY_LENGTHS,
         STORY_MODES,
         _clean_llm_output,
         _merge_wav_bytes,
@@ -29,6 +30,7 @@ except ModuleNotFoundError:
     from sarvam_client import (
         DEFAULT_SPEAKERS,
         LANGUAGE_NAMES,
+        STORY_LENGTHS,
         STORY_MODES,
         _clean_llm_output,
         _merge_wav_bytes,
@@ -101,6 +103,7 @@ def config():
         "voice_languages": list(DEFAULT_SPEAKERS.keys()),
         "default_speakers": DEFAULT_SPEAKERS,
         "modes": [{"id": k, "label": v["label"]} for k, v in STORY_MODES.items()],
+        "lengths": [{"id": k, "label": v["label"], "target_words": v["target_words"]} for k, v in STORY_LENGTHS.items()],
     }
 
 
@@ -122,7 +125,7 @@ class ChatIn(BaseModel):
 @router.post("/chat")
 @safe
 def chat(body: ChatIn):
-    system = "You are Ink n Lens, a friendly reading companion. Keep answers short."
+    system = "You are Ink n Lens, a warm, engaging reading companion. Give clear, well-paced answers matched to the reader's question."
     if body.context:
         system += f"\n\nThe reader is studying this passage:\n{body.context[:6000]}"
     return {"reply": ask("sarvam-105b", [{"role": "system", "content": system}, *body.messages[-10:]])}

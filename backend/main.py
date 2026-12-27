@@ -19,10 +19,10 @@ from pydantic import BaseModel, Field
 
 try:
     from backend.sarvam_adapters import MAX_UPLOAD, router as sarvam_router
-    from backend.sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, STORY_MODES, SarvamClient
+    from backend.sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, STORY_LENGTHS, STORY_MODES, SarvamClient
 except ModuleNotFoundError:
     from sarvam_adapters import MAX_UPLOAD, router as sarvam_router
-    from sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, STORY_MODES, SarvamClient
+    from sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, STORY_LENGTHS, STORY_MODES, SarvamClient
 
 BASE_DIR = Path(__file__).resolve().parent
 AUDIO_DIR = BASE_DIR / "generated_audio"
@@ -73,7 +73,7 @@ async def lifespan(_app: FastAPI):
         await _sarvam_instance.aclose()
 
 
-app = FastAPI(title="Ink n Lens API", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="Ink n Lens API", version="1.2.0", lifespan=lifespan)
 
 # Explicit origins only (avoid "*" with allow_credentials=True)
 DEFAULT_ORIGINS = [
@@ -164,6 +164,19 @@ class NarrateRequest(BaseModel):
     output_filename: Optional[str] = None
 
 
+class BookStoryRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    author: str = Field(default="", max_length=160)
+    book_key: Optional[str] = Field(default=None, max_length=120)
+    chapter_hint: str = Field(default="", max_length=200)
+    language: str = Field(default="en-IN")
+    length: str = Field(default="medium")
+    style: str = Field(default="cinematic")
+    speaker: Optional[str] = None
+    pace: float = Field(default=1.0, ge=0.5, le=2.0)
+    auto_narrate: bool = Field(default=False)
+
+
 @app.get("/health")
 async def health() -> dict[str, Any]:
     return {
@@ -175,6 +188,7 @@ async def health() -> dict[str, Any]:
         "voice_languages": len(DEFAULT_SPEAKERS),
         "max_upload_mb": MAX_UPLOAD // (1024 * 1024),
         "modes": list(STORY_MODES.keys()),
+        "lengths": list(STORY_LENGTHS.keys()),
     }
 
 
@@ -184,6 +198,7 @@ async def process_content(
     text: Optional[str] = Form(default=None),
     language: str = Form(default="en-IN"),
     mode: str = Form(default="story_and_quiz"),
+    length: str = Form(default="medium"),
 ) -> dict[str, Any]:
     if file is None and (text is None or not text.strip()):
         raise HTTPException(
@@ -197,6 +212,7 @@ async def process_content(
             detail=f"Unsupported language '{language}'. Supported languages: {supported}",
         )
     resolved_mode = mode if mode in STORY_MODES else "story_and_quiz"
+    resolved_length = length if length in STORY_LENGTHS else "medium"
 
     sarvam = get_sarvam()
     sarvam_any = cast(Any, sarvam)
@@ -247,13 +263,19 @@ async def process_content(
                 detail="Could not extract readable text from the input.",
             )
 
-        result = await sarvam.reimagine_story(extracted_text, language, mode=resolved_mode)
+        result = await sarvam.reimagine_story(
+            extracted_text,
+            language,
+            mode=resolved_mode,
+            length=resolved_length,
+        )
 
         return {
             "status": "ok",
             "source": file_meta or {"type": "raw_text"},
             "language": language,
             "mode": resolved_mode,
+            "length": resolved_length,
             "result": result,
         }
     except HTTPException:
@@ -369,6 +391,125 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
         raise
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.get("/books/search")
+async def search_books(q: str, limit: int = 6) -> dict[str, Any]:
+    query = q.strip()
+    if len(query) < 2:
+        raise HTTPException(status_code=400, detail="Enter at least 2 characters to search for a book.")
+    try:
+        # Use SarvamClient's pooled HTTP client when available, otherwise an ad-hoc client
+        if _sarvam_instance is not None:
+            results = await _sarvam_instance.fetch_book_results(query, limit=limit)
+        else:
+            async with httpx.AsyncClient(timeout=8.0) as http:
+                resp = await http.get(
+                    "https://openlibrary.org/search.json",
+                    params={
+                        "q": query,
+                        "limit": max(1, min(limit, 12)),
+                        "fields": "key,title,author_name,first_publish_year,cover_i,subject,first_sentence",
+                    },
+                    headers={"User-Agent": "InkNLens/1.2 (Sarvam Hackathon)"},
+                )
+                resp.raise_for_status()
+                docs = resp.json().get("docs") or []
+                results = []
+                for doc in docs:
+                    title = str(doc.get("title") or "").strip()
+                    if not title:
+                        continue
+                    authors = doc.get("author_name") or []
+                    cover_id = doc.get("cover_i")
+                    first_sent = doc.get("first_sentence")
+                    if isinstance(first_sent, list):
+                        snippet = str(first_sent[0]).strip() if first_sent else ""
+                    elif isinstance(first_sent, dict):
+                        snippet = str(first_sent.get("value") or "").strip()
+                    else:
+                        snippet = str(first_sent or "").strip()
+                    results.append({
+                        "id": str(doc.get("key") or f"title:{title}"),
+                        "title": title,
+                        "author": ", ".join(str(a).strip() for a in authors[:2] if a) or "Unknown Author",
+                        "year": doc.get("first_publish_year"),
+                        "cover_url": f"https://covers.openlibrary.org/b/id/{cover_id}-M.jpg" if cover_id else None,
+                        "subjects": [str(s).strip() for s in (doc.get("subject") or [])[:4] if s],
+                        "snippet": snippet[:240],
+                        "source": "openlibrary",
+                    })
+        return {"status": "ok", "query": query, "results": results, "notice": None}
+    except httpx.HTTPError:
+        return {
+            "status": "ok",
+            "query": query,
+            "results": [],
+            "notice": "Book catalog is temporarily unreachable — you can still generate an audio story directly from the title.",
+        }
+
+
+@app.post("/books/story")
+async def create_book_audio_story(req: BookStoryRequest) -> dict[str, Any]:
+    title = req.title.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Book title cannot be empty.")
+    if req.language not in LANGUAGE_NAMES:
+        supported = ", ".join(sorted(LANGUAGE_NAMES.keys()))
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported language '{req.language}'. Supported languages: {supported}",
+        )
+    resolved_length = req.length if req.length in STORY_LENGTHS else "medium"
+    resolved_style = req.style if req.style in STORY_MODES else "cinematic"
+    sarvam = get_sarvam()
+
+    try:
+        result = await sarvam.generate_book_audio_story(
+            title=title,
+            author=req.author,
+            language_code=req.language,
+            length=resolved_length,
+            style=resolved_style,
+            book_key=req.book_key,
+            chapter_hint=req.chapter_hint,
+        )
+
+        audio_url: Optional[str] = None
+        narration_error: Optional[str] = None
+        if req.auto_narrate and result.get("story") and req.language in DEFAULT_SPEAKERS:
+            try:
+                resolved_speaker = req.speaker or DEFAULT_SPEAKERS[req.language]
+                wav_bytes = await sarvam.synthesize_speech(
+                    result["story"],
+                    language_code=req.language,
+                    speaker=resolved_speaker,
+                    pace=req.pace,
+                )
+                safe_name = _sanitize_audio_filename(f"book_{uuid.uuid4().hex[:10]}.wav")
+                (AUDIO_DIR / safe_name).write_bytes(wav_bytes)
+                await asyncio.to_thread(_prune_audio_dir)
+                audio_url = f"/audio/{safe_name}"
+            except Exception as exc:
+                narration_error = str(exc)
+
+        return {
+            "status": "ok",
+            "result": result,
+            "audio_url": audio_url,
+            "narration_error": narration_error,
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code if exc.response is not None else 502
+        raise HTTPException(status_code=code, detail=f"Upstream Sarvam error ({code}).") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Upstream network error: {exc}") from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
