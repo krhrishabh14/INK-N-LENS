@@ -452,7 +452,9 @@ class SarvamClient:
           "messages": [{"role": "user", "content": user_prompt}],
           "temperature": temperature,
           "max_tokens": 8192,
-          "reasoning_effort": "low",
+          # null disables reasoning. Reasoning tokens count against the output
+          # limit and can use all of it, leaving no story (finish_reason=length).
+          "reasoning_effort": None,
       }
       resp = await client.post(
           f"{BASE_URL}/v1/chat/completions",
