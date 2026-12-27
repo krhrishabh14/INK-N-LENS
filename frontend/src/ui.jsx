@@ -186,11 +186,31 @@ export const RangeSlider = ({ label, value, onChange, min = 0.75, max = 1.5, ste
   </label>
 );
 
-/** Gliding pill tabs with smooth ResizeObserver-backed indicator. */
-export function SlidingTabs({ items, value, onChange, className = "", tabClassName = "seg-tab", ariaLabel }) {
+/**
+ * Sliding selection controls.
+ *
+ * Passing idPrefix opts into real tabs: each tab gets deterministic ids
+ * `${idPrefix}-tab-${slug(value)}` / `${idPrefix}-panel-${slug(value)}` and the
+ * consumer must render the matching `role="tabpanel"` and `aria-labelledby`.
+ * Use mode="toggle" when the selected control filters/switches content that is
+ * not a tabpanel. Without idPrefix the default is a labelled toggle-button group.
+ */
+export function SlidingTabs({
+  items,
+  value,
+  onChange,
+  className = "",
+  tabClassName = "seg-tab",
+  ariaLabel,
+  idPrefix,
+  mode = idPrefix ? "tabs" : "toggle",
+}) {
   const wrapRef = useRef(null);
   const btnRefs = useRef(new Map());
   const [indicator, setIndicator] = useState({ left: 0, top: 0, width: 0, height: 0, ready: false });
+  // A tablist without a supplied prefix cannot produce valid panel references;
+  // safely degrade it to a toggle group instead.
+  const isTabMode = mode === "tabs" && Boolean(idPrefix);
 
   const measure = useCallback(() => {
     const el = btnRefs.current.get(value);
@@ -221,6 +241,7 @@ export function SlidingTabs({ items, value, onChange, className = "", tabClassNa
   }, [measure]);
 
   const onKeyDown = (e, idx) => {
+    if (!isTabMode) return;
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
     const delta = e.key === "ArrowRight" ? 1 : -1;
@@ -229,9 +250,19 @@ export function SlidingTabs({ items, value, onChange, className = "", tabClassNa
     onChange(nextId);
     btnRefs.current.get(nextId)?.focus();
   };
+  const slug = (tabValue) => String(tabValue).trim().toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "tab";
+  const tabId = (tabValue) => `${idPrefix}-tab-${slug(tabValue)}`;
+  const panelId = (tabValue) => `${idPrefix}-panel-${slug(tabValue)}`;
 
   return (
-    <div ref={wrapRef} className={`sliding-tabs ${className}`} role="tablist" aria-label={ariaLabel}>
+    <div
+      ref={wrapRef}
+      className={`sliding-tabs ${className}`}
+      role={isTabMode ? "tablist" : "group"}
+      aria-label={ariaLabel}
+    >
       <span
         className={`tab-glide ${indicator.ready ? "ready" : ""}`}
         aria-hidden="true"
@@ -249,9 +280,15 @@ export function SlidingTabs({ items, value, onChange, className = "", tabClassNa
             else btnRefs.current.delete(id);
           }}
           type="button"
-          role="tab"
-          aria-selected={value === id}
-          tabIndex={value === id ? 0 : -1}
+          {...(isTabMode ? {
+            role: "tab",
+            id: tabId(id),
+            "aria-controls": panelId(id),
+            "aria-selected": value === id,
+            tabIndex: value === id ? 0 : -1,
+          } : {
+            "aria-pressed": value === id,
+          })}
           className={value === id ? `${tabClassName} on` : tabClassName}
           onClick={() => onChange(id)}
           onKeyDown={(e) => onKeyDown(e, idx)}
@@ -294,7 +331,13 @@ export const ErrorAlert = ({ message, onDismiss }) => message ? (
 
 export const Run = ({ task, onClick, disabled, children, icon, busyLabel }) => (
   <div className="wide">
-    <button className={`run ${task.busy ? "is-busy" : ""}`} type="button" disabled={task.busy || disabled} onClick={() => task.run(onClick)}>
+    <button
+      className={`run ${task.busy ? "is-busy" : ""}`}
+      type="button"
+      aria-busy={task.busy}
+      disabled={task.busy || disabled}
+      onClick={() => task.run(onClick)}
+    >
       {task.busy ? (
         <span className="run-busy-content" aria-label={busyLabel || "Working"}>
           <span className="dots"><i /><i /><i /></span>
@@ -362,12 +405,12 @@ export const Output = ({ text, onUse, notify, filename = "ink-n-lens-output.txt"
   );
 };
 
-export const Player = ({ b64, url, filename = "ink-n-lens-audio.wav", autoPlay = true }) => {
+export const Player = ({ b64, url, filename = "ink-n-lens-audio.wav", autoPlay = true, title = "Generated audio" }) => {
   const src = b64 ? `data:audio/wav;base64,${b64}` : url;
   if (!src) return null;
   return (
     <div className="player-card wide">
-      <audio controls autoPlay={autoPlay} src={src} />
+      <audio controls autoPlay={autoPlay} src={src} aria-label={title} title={title} />
       <a className="chip" href={src} download={filename}>
         <Icon name="download" size={14} />
         <span>Audio</span>
@@ -422,7 +465,12 @@ export function DropZone({ file, onFile, accept, title, subtitle, className = ""
         if (f) onFile(f);
       }}
     >
-      <input type="file" accept={accept} onChange={(e) => { if (e.target.files?.[0]) onFile(e.target.files[0]); e.target.value = ""; }} />
+      <input
+        type="file"
+        accept={accept}
+        aria-label={title || "Choose file"}
+        onChange={(e) => { if (e.target.files?.[0]) onFile(e.target.files[0]); e.target.value = ""; }}
+      />
       <span className="dropzone-icon"><Icon name="upload" size={16} /></span>
       <span className="dropzone-body">
         <span className="dropzone-title">{title}</span>
@@ -435,7 +483,7 @@ export function DropZone({ file, onFile, accept, title, subtitle, className = ""
 const MAX_REC_SECONDS = 29;
 
 /** Record (max 29 s) with live waveform + timer + preview, or upload audio. */
-export function AudioPicker({ file, onFile, maxSeconds = MAX_REC_SECONDS }) {
+export function AudioPicker({ file, onFile, maxSeconds = MAX_REC_SECONDS, title = "Uploaded or recorded audio preview" }) {
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
@@ -507,7 +555,7 @@ export function AudioPicker({ file, onFile, maxSeconds = MAX_REC_SECONDS }) {
         )}
       </div>
       {previewUrl && !recording && (
-        <audio controls src={previewUrl} style={{ width: "100%", height: 36 }} />
+        <audio controls src={previewUrl} aria-label={title} title={title} style={{ width: "100%", height: 36 }} />
       )}
       {error && <ErrorAlert message={error} />}
     </div>

@@ -2,11 +2,15 @@ export const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://ink-n-len
   .trim()
   .replace(/\/+$/, "");
 
-export async function api(path, body, { timeoutMs = 120000 } = {}) {
+export async function api(path, body, { timeoutMs = 120000, signal } = {}) {
   const isForm = body instanceof FormData;
   const ctrl = new AbortController();
+  const abortFromSignal = () => ctrl.abort();
+  if (signal?.aborted) ctrl.abort();
+  else signal?.addEventListener("abort", abortFromSignal, { once: true });
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let res;
+  let responseText;
   try {
     res = await fetch(API_BASE + path, {
       method: body === undefined ? "GET" : "POST",
@@ -14,15 +18,34 @@ export async function api(path, body, { timeoutMs = 120000 } = {}) {
       body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
       signal: ctrl.signal,
     });
+    responseText = await res.text();
   } catch (err) {
-    if (err?.name === "AbortError") {
-      throw new Error("The request timed out. The model may be busy — please try again.");
+    if (ctrl.signal.aborted) {
+      throw new Error(signal?.aborted
+        ? "The request was cancelled."
+        : "The request timed out. The model may be busy — please try again.");
     }
     throw new Error("Cannot reach the backend API. Check that the server is running and try again.");
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", abortFromSignal);
   }
-  const data = await res.json().catch(() => ({}));
+  if (!responseText.trim()) {
+    throw new Error(res.ok
+      ? "The backend returned an empty response."
+      : `Request failed (${res.status}): the backend returned an empty response.`);
+  }
+  let data;
+  try {
+    data = JSON.parse(responseText);
+  } catch {
+    throw new Error(res.ok
+      ? "The backend returned invalid JSON."
+      : `Request failed (${res.status}): the backend returned invalid JSON.`);
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("The backend returned an invalid response format (expected a JSON object).");
+  }
   if (!res.ok) {
     const detail = typeof data.detail === "string"
       ? data.detail
@@ -34,14 +57,17 @@ export async function api(path, body, { timeoutMs = 120000 } = {}) {
   return data;
 }
 
-export async function checkHealth() {
+export async function checkHealth({ signal } = {}) {
   const ctrl = new AbortController();
+  const abortFromSignal = () => ctrl.abort();
+  if (signal?.aborted) ctrl.abort();
+  else signal?.addEventListener("abort", abortFromSignal, { once: true });
   const timer = setTimeout(() => ctrl.abort(), 8000);
   const started = performance.now();
   try {
     const res = await fetch(`${API_BASE}/health`, { signal: ctrl.signal });
     if (!res.ok) return { ok: false, latencyMs: null, info: null };
-    const data = await res.json().catch(() => ({}));
+    const data = await res.json();
     return {
       ok: data.status === "ok" || res.ok,
       latencyMs: Math.round(performance.now() - started),
@@ -51,6 +77,7 @@ export async function checkHealth() {
     return { ok: false, latencyMs: null, info: null };
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", abortFromSignal);
   }
 }
 

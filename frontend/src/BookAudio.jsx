@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { API_BASE, api, countWords, downloadText, loadStorage, saveStorage } from "./api.js";
 import { Icon } from "./icons.jsx";
 import {
@@ -8,14 +8,12 @@ import {
   getVoicesFor,
   hasVoiceSupport,
   INDIAN_LANG_GROUPS,
-  Player,
   RangeSlider,
   Run,
   Select,
   StepTracker,
   STORY_LENGTHS,
   STORY_MODES,
-  useTask,
 } from "./ui.jsx";
 
 const BOOK_RECENT_KEY = "ink-n-lens-recent-books";
@@ -30,6 +28,58 @@ const BOOK_QUICK_PICKS = [
 ];
 
 const BOOK_STYLES = STORY_MODES.filter(([id]) => id !== "story_only");
+
+function useLatestTask() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const controllerRef = useRef(null);
+
+  useEffect(() => () => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+  }, []);
+
+  const cancel = () => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setBusy(false);
+  };
+  const run = async (fn) => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      return await fn(controller);
+    } catch (err) {
+      if (controllerRef.current === controller && !controller.signal.aborted) {
+        setError(err?.message || "Something went wrong.");
+      }
+    } finally {
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+        setBusy(false);
+      }
+    }
+  };
+  return { busy, error, setError, clearError: () => setError(""), run, cancel };
+}
+
+function validAudioUrl(value) {
+  if (
+    typeof value !== "string"
+    || !value.trim()
+    || ["undefined", "null"].includes(value.trim().toLowerCase())
+  ) return "";
+  try {
+    const url = new URL(value.trim(), API_BASE);
+    if (!["http:", "https:"].includes(url.protocol) || /(^|\/)undefined(?:\/|$)/i.test(url.pathname)) return "";
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
 
 function BookCover({ coverUrl, title }) {
   const [failed, setFailed] = useState(false);
@@ -58,6 +108,110 @@ function BookCover({ coverUrl, title }) {
   );
 }
 
+function BookAudioPlayer({ url, autoPlay, filename }) {
+  const audioRef = useRef(null);
+  const [audioState, setAudioState] = useState("loading");
+
+  const reportPlaybackFailure = (error) => {
+    if (error?.name === "NotAllowedError") {
+      setAudioState("autoplay-blocked");
+      return;
+    }
+    if (error?.name === "AbortError") return;
+    const code = audioRef.current?.error?.code;
+    if (code === 3 || error?.name === "EncodingError") setAudioState("decode-error");
+    else if ([2, 4].includes(code) || ["NetworkError", "NotSupportedError"].includes(error?.name)) setAudioState("media-error");
+    else setAudioState("playback-error");
+  };
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return undefined;
+    setAudioState("loading");
+
+    if (autoPlay) {
+      let active = true;
+      try {
+        const playPromise = audio.play();
+        playPromise?.catch((error) => {
+          if (active) reportPlaybackFailure(error);
+        });
+      } catch (error) {
+        if (active) reportPlaybackFailure(error);
+      }
+      return () => {
+        active = false;
+      };
+    }
+    return undefined;
+  }, [url, autoPlay]);
+
+  const retryPlayback = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    setAudioState("loading");
+    audio.load();
+    try {
+      const playPromise = audio.play();
+      playPromise?.catch(reportPlaybackFailure);
+    } catch (error) {
+      reportPlaybackFailure(error);
+    }
+  };
+
+  const onMediaError = (event) => {
+    const code = event.currentTarget.error?.code;
+    setAudioState(code === 3 ? "decode-error" : "media-error");
+  };
+
+  const stateMessages = {
+    loading: "Loading audio…",
+    buffering: "Buffering audio…",
+    playing: "Playing audio.",
+    ready: "Audio ready.",
+    finished: "Playback finished.",
+    "autoplay-blocked": "Your browser blocked autoplay. Press Play, or retry audio.",
+    "decode-error": "This audio could not be decoded. Retry loading it.",
+    "media-error": "Audio could not be loaded. Check your connection and retry.",
+    "playback-error": "Audio could not start. Retry playback.",
+  };
+  const canRetry = ["autoplay-blocked", "decode-error", "media-error", "playback-error"].includes(audioState);
+
+  if (!url) return null;
+
+  return (
+    <div className="player-card wide">
+      <audio
+        ref={audioRef}
+        controls
+        src={url}
+        aria-label="Book story narration audio"
+        onLoadStart={() => setAudioState("loading")}
+        onWaiting={() => setAudioState("buffering")}
+        onStalled={() => setAudioState("buffering")}
+        onCanPlay={() => setAudioState("ready")}
+        onPlaying={() => setAudioState("playing")}
+        onPause={(event) => {
+          if (!event.currentTarget.ended && !event.currentTarget.error) setAudioState("ready");
+        }}
+        onEnded={() => setAudioState("finished")}
+        onError={onMediaError}
+      />
+      <a className="chip" href={url} download={filename}>
+        <Icon name="download" size={14} />
+        <span>Audio</span>
+      </a>
+      <span className="note" role="status" aria-live="polite">{stateMessages[audioState]}</span>
+      {canRetry && (
+        <button type="button" className="chip" onClick={retryPlayback}>
+          <Icon name="volume" size={14} />
+          <span>Retry audio</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function BookAudio({ onSendToPage, notify }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
@@ -79,13 +233,45 @@ export default function BookAudio({ onSendToPage, notify }) {
   const [step, setStep] = useState(-1);
   const [recentBooks, setRecentBooks] = useState(() => loadStorage(BOOK_RECENT_KEY, []));
 
-  const searchTask = useTask();
-  const buildTask = useTask();
-  const narrateTask = useTask();
+  const searchTask = useLatestTask();
+  const buildTask = useLatestTask();
+  const narrateTask = useLatestTask();
+  const searchController = useRef(null);
+  const storyController = useRef(null);
+  const narrationController = useRef(null);
+  const selectedRef = useRef(selected);
+
+  const cancelStoryAndNarration = () => {
+    buildTask.cancel();
+    narrateTask.cancel();
+    storyController.current?.abort();
+    narrationController.current?.abort();
+    storyController.current = null;
+    narrationController.current = null;
+  };
+
+  const selectBook = (book) => {
+    const previous = selectedRef.current;
+    selectedRef.current = book;
+    setSelected(book);
+    if (previous?.id !== book?.id || previous?.title !== book?.title) {
+      cancelStoryAndNarration();
+    }
+  };
 
   useEffect(() => {
     setSpeaker(defaultVoiceFor(language));
   }, [language]);
+
+  useEffect(() => {
+    if (storyController.current || narrationController.current) {
+      cancelStoryAndNarration();
+      setStep(-1);
+    }
+  }, [query, language, length, style, speaker, pace, chapterHint]);
+
+  const currentOptionsRef = useRef(null);
+  currentOptionsRef.current = { query, language, length, style, speaker, pace, chapterHint };
 
   const paragraphs = useMemo(
     () => (storyData?.story || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
@@ -102,39 +288,70 @@ export default function BookAudio({ onSendToPage, notify }) {
     });
   };
 
-  const runSearch = async (rawQuery) => {
+  const runSearch = async (controller, rawQuery) => {
     const q = (rawQuery ?? query).trim();
     if (q.length < 2) {
       searchTask.setError("Enter at least 2 characters to search for a book.");
       return;
     }
+    searchController.current = controller;
     setSearched(true);
+    setResults([]);
     setNotice("");
-    const data = await api(`/books/search?q=${encodeURIComponent(q)}&limit=6`);
-    setResults(data.results || []);
-    if (data.notice) setNotice(data.notice);
-    if (data.results?.length === 1) {
-      setSelected(data.results[0]);
+    try {
+      const data = await api(`/books/search?q=${encodeURIComponent(q)}&limit=6`, undefined, {
+        signal: controller.signal,
+      });
+      if (searchController.current !== controller || controller.signal.aborted) return;
+      if (!Array.isArray(data.results) || data.results.some((book) => !book || typeof book.title !== "string")) {
+        throw new Error("Book search returned an invalid results list.");
+      }
+      setResults(data.results);
+      if (data.notice) setNotice(data.notice);
+      if (data.results.length === 1) {
+        selectBook(data.results[0]);
+      }
+    } catch (err) {
+      if (searchController.current === controller) throw err;
+    } finally {
+      if (searchController.current === controller) searchController.current = null;
     }
   };
 
-  const narrateText = async (text, lang, spk, speed) => {
-    const data = await api("/narrate", {
-      text,
-      language: lang,
-      speaker: spk || defaultVoiceFor(lang),
-      pace: speed,
-    });
-    const fullUrl = data.audio_url?.startsWith("http") ? data.audio_url : `${API_BASE}${data.audio_url}`;
-    setAudioUrl(fullUrl);
-    return fullUrl;
+  const narrateText = async (text, lang, spk, speed, controller) => {
+    narrationController.current = controller;
+    try {
+      const data = await api("/narrate", {
+        text,
+        language: lang,
+        speaker: spk || defaultVoiceFor(lang),
+        pace: speed,
+      }, {
+        signal: controller.signal,
+      });
+      if (narrationController.current !== controller || controller.signal.aborted) return null;
+      const fullUrl = validAudioUrl(data.audio_url);
+      if (!fullUrl) {
+        throw new Error("Narration response did not include a valid audio_url.");
+      }
+      setAudioUrl(fullUrl);
+      return fullUrl;
+    } catch (err) {
+      if (narrationController.current !== controller || controller.signal.aborted) return null;
+      throw err;
+    } finally { if (narrationController.current === controller) narrationController.current = null; }
   };
 
-  const generateAndListen = async (bookOverride = null) => {
+  const generateAndListen = async (bookOverride = null, controller) => {
+    const options = { query, language, length, style, speaker, pace, chapterHint };
     const targetBook = bookOverride || selected || (query.trim() ? { id: `title:${query.trim()}`, title: query.trim(), author: "" } : null);
     if (!targetBook?.title) return;
 
+    narrationController.current?.abort();
+    narrateTask.cancel();
+    selectedRef.current = targetBook;
     setSelected(targetBook);
+    storyController.current = controller;
     setAudioUrl("");
     narrateTask.clearError();
     setStep(0);
@@ -152,7 +369,19 @@ export default function BookAudio({ onSendToPage, notify }) {
         speaker,
         pace,
         auto_narrate: false,
+      }, {
+        signal: controller.signal,
       });
+      const latestOptions = currentOptionsRef.current;
+      const optionsChanged = Object.keys(options).some((key) => latestOptions[key] !== options[key]);
+      if (storyController.current !== controller || controller.signal.aborted) return;
+      if (optionsChanged) {
+        setStep(-1);
+        return;
+      }
+      if (!data.result || typeof data.result !== "object" || typeof data.result.story !== "string" || !data.result.story.trim()) {
+        throw new Error("Story response did not include a valid result and story.");
+      }
       const result = data.result;
       const enriched = { ...result, cover_url: targetBook.cover_url || null };
       setStoryData(enriched);
@@ -175,21 +404,25 @@ export default function BookAudio({ onSendToPage, notify }) {
       // Stage 2: Automatically synthesize narration with Bulbul v4 Pro when supported
       if (hasVoiceSupport(language) && enriched.story) {
         setStep(1);
-        try {
-          await narrateText(enriched.story, language, speaker, pace);
+        const audio = await narrateTask.run((narrationTaskController) =>
+          narrateText(enriched.story, language, speaker, pace, narrationTaskController));
+        if (storyController.current !== controller || controller.signal.aborted) return;
+        if (audio) {
           setStep(2);
           notify?.("Audio story ready!");
-        } catch (err) {
+        } else {
           setStep(-1);
-          narrateTask.setError(err?.message || "Story created, but audio narration failed.");
         }
       } else {
         setStep(2);
         notify?.("Book story ready!");
       }
     } catch (err) {
+      if (storyController.current !== controller || controller.signal.aborted) return;
       setStep(-1);
       throw err;
+    } finally {
+      if (storyController.current === controller) storyController.current = null;
     }
   };
 
@@ -213,7 +446,7 @@ export default function BookAudio({ onSendToPage, notify }) {
         className="book-search-bar"
         onSubmit={(e) => {
           e.preventDefault();
-          searchTask.run(() => runSearch());
+          searchTask.run((controller) => runSearch(controller));
         }}
       >
         <div className="book-search-input-wrap">
@@ -222,12 +455,14 @@ export default function BookAudio({ onSendToPage, notify }) {
             type="text"
             value={query}
             onChange={(e) => {
-              setQuery(e.target.value);
-              if (!e.target.value.trim()) {
-                setResults([]);
-                setSearched(false);
-                setNotice("");
-              }
+              const nextQuery = e.target.value;
+              searchTask.cancel();
+              searchController.current = null;
+              if (selected && nextQuery.trim() !== selected.title) selectBook(null);
+              setQuery(nextQuery);
+              setResults([]);
+              setSearched(false);
+              setNotice("");
             }}
             placeholder="Search a book title or author (e.g. The Alchemist, Malgudi Days…)"
             aria-label="Search book title"
@@ -237,11 +472,13 @@ export default function BookAudio({ onSendToPage, notify }) {
               type="button"
               className="search-clear"
               onClick={() => {
+                searchTask.cancel();
+                searchController.current = null;
                 setQuery("");
                 setResults([]);
                 setSearched(false);
                 setNotice("");
-                setSelected(null);
+                selectBook(null);
               }}
               aria-label="Clear search"
             >
@@ -249,7 +486,13 @@ export default function BookAudio({ onSendToPage, notify }) {
             </button>
           )}
         </div>
-        <button type="submit" className="btn-secondary book-search-btn" disabled={searchTask.busy || query.trim().length < 2}>
+        <button
+          type="submit"
+          className="btn-secondary book-search-btn"
+          disabled={searchTask.busy || query.trim().length < 2}
+          aria-label="Search"
+          aria-busy={searchTask.busy}
+        >
           {searchTask.busy ? <span className="dots"><i /><i /><i /></span> : <span>Search</span>}
         </button>
       </form>
@@ -264,8 +507,10 @@ export default function BookAudio({ onSendToPage, notify }) {
             type="button"
             className={`chip-prompt ${selected?.title === b.title ? "is-current" : ""}`}
             onClick={() => {
+              searchTask.cancel();
+              searchController.current = null;
               setQuery(b.title);
-              setSelected({ id: `pick:${b.title}`, ...b });
+              selectBook({ id: `pick:${b.title}`, ...b });
               notify?.(`Selected "${b.title}"`);
             }}
           >
@@ -296,17 +541,16 @@ export default function BookAudio({ onSendToPage, notify }) {
       )}
 
       {!searchTask.busy && results.length > 0 && (
-        <div className="book-results-grid" role="list" aria-label="Book search results">
+        <div className="book-results-grid" role="group" aria-label="Book search results">
           {results.map((book, idx) => {
             const isSel = selected?.id === book.id;
             return (
               <button
                 key={book.id}
                 type="button"
-                role="listitem"
                 className={`book-result-card ${isSel ? "selected" : ""}`}
                 style={{ "--stagger": idx }}
-                onClick={() => setSelected(book)}
+                onClick={() => selectBook(book)}
               >
                 <BookCover coverUrl={book.cover_url} title={book.title} />
                 <div className="book-result-meta">
@@ -342,7 +586,7 @@ export default function BookAudio({ onSendToPage, notify }) {
             <strong>{selected.title}</strong>
             {selected.author && <span className="note">{selected.author}{selected.year ? ` · ${selected.year}` : ""}</span>}
           </div>
-          <button type="button" className="file-chip-clear" onClick={() => setSelected(null)} aria-label="Clear selected book">
+          <button type="button" className="file-chip-clear" onClick={() => selectBook(null)} aria-label="Clear selected book">
             <Icon name="x" size={14} />
           </button>
         </div>
@@ -383,7 +627,7 @@ export default function BookAudio({ onSendToPage, notify }) {
         icon="headphones"
         busyLabel={step === 1 ? "Recording audio…" : "Crafting book story…"}
         disabled={!canGenerate}
-        onClick={() => generateAndListen()}
+        onClick={(controller) => generateAndListen(null, controller)}
       >
         {hasVoiceSupport(language)
           ? `Listen to "${(selected?.title || query.trim() || "book").slice(0, 28)}"`
@@ -410,6 +654,8 @@ export default function BookAudio({ onSendToPage, notify }) {
               type="button"
               className={`chip-prompt ${storyData?.title === item.title && storyData?.story === item.story ? "is-current" : ""}`}
               onClick={() => {
+                cancelStoryAndNarration();
+                setStep(-1);
                 setStoryData(item);
                 setStoryKey((k) => k + 1);
                 setAudioUrl("");
@@ -427,7 +673,7 @@ export default function BookAudio({ onSendToPage, notify }) {
       {buildTask.busy && step === 0 && (
         <div className="story-loading" aria-live="polite">
           <span className="story-loading-label">
-            <Icon name="sparkles" size={15} /> Crafting a full-length audio story with Sarvam 105B…
+            Crafting a full-length audio story with Sarvam 105B…
           </span>
           <div className="shimmer" />
           <div className="shimmer mid" />
@@ -436,7 +682,7 @@ export default function BookAudio({ onSendToPage, notify }) {
         </div>
       )}
 
-      {storyData && (
+      {storyData && !(buildTask.busy && step === 0) && (
         <div className="story-card book-story-card" key={storyKey}>
           <div className="book-story-head">
             <BookCover coverUrl={storyData.cover_url} title={storyData.title} />
@@ -455,7 +701,13 @@ export default function BookAudio({ onSendToPage, notify }) {
           </div>
 
           <ErrorAlert message={narrateTask.error} onDismiss={narrateTask.clearError} />
-          <Player
+          {buildTask.busy && step === 1 && !audioUrl && (
+            <div className="note-box" role="status" aria-live="polite">
+              <span className="dots" aria-hidden="true"><i /><i /><i /></span>
+              <span>Preparing narration…</span>
+            </div>
+          )}
+          <BookAudioPlayer
             url={audioUrl}
             autoPlay={autoPlayAudio}
             filename={`${(storyData.title || "book").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-audio-story.wav`}
@@ -488,7 +740,8 @@ export default function BookAudio({ onSendToPage, notify }) {
                 disabled={narrateTask.busy || buildTask.busy}
                 onClick={() => {
                   setAutoPlayAudio(true);
-                  narrateTask.run(() => narrateText(storyData.story, storyData.language || language, speaker, pace));
+                  narrateTask.run((controller) =>
+                    narrateText(storyData.story, storyData.language || language, speaker, pace, controller));
                 }}
               >
                 <Icon name="volume" size={14} />

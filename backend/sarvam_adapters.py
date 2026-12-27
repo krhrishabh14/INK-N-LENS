@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import base64
+import binascii
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 import functools
 import io
+import logging
 import mimetypes
 import os
 import zipfile
@@ -40,6 +43,7 @@ except ModuleNotFoundError:
 router = APIRouter(prefix="/sarvam", tags=["sarvam-suite"])
 MAX_UPLOAD = 25 * 1024 * 1024
 MAX_BULBUL_WORKERS = 3
+logger = logging.getLogger(__name__)
 
 
 def _format_api_error(body: object) -> str:
@@ -110,7 +114,15 @@ def config():
 def ask(model: str, messages: list[dict], v2: bool = False) -> str:
     create = client().chat.completions_v2 if v2 else client().chat.completions
     res = create(model=model, messages=messages, max_tokens=4096, reasoning_effort="low")
-    text = _clean_llm_output(res.choices[0].message.content or "")
+    choices = getattr(res, "choices", None)
+    if not isinstance(choices, (list, tuple)) or not choices:
+        raise HTTPException(502, "The model upstream returned no choices.")
+    choice = choices[0]
+    message = getattr(choice, "message", None)
+    content = getattr(message, "content", None)
+    if not isinstance(content, str):
+        raise HTTPException(502, "The model upstream returned an invalid answer.")
+    text = _clean_llm_output(content)
     if not text:
         raise HTTPException(502, "The model returned an empty answer. Please retry.")
     return text
@@ -164,7 +176,17 @@ def prism(body: PrismIn):
             raise HTTPException(400, "Score questions need 2 to 10 levels, lowest first.")
         q["criteria"] = body.options
     res = client().decisions.create(model="sarvam-prism", state=body.state, questions={"q": q})
-    return res.answers["q"].model_dump()
+    answers = getattr(res, "answers", None)
+    if not isinstance(answers, Mapping) or "q" not in answers:
+        raise HTTPException(502, "The Prism upstream returned no answer.")
+    answer = answers["q"]
+    model_dump = getattr(answer, "model_dump", None)
+    if not callable(model_dump):
+        raise HTTPException(502, "The Prism upstream returned an invalid answer.")
+    result = model_dump()
+    if not isinstance(result, Mapping):
+        raise HTTPException(502, "The Prism upstream returned an invalid answer.")
+    return dict(result)
 
 
 # 4. Saaras ------------------------------------------------------------------
@@ -206,7 +228,19 @@ def bulbul(body: SpeakIn):
             pace=body.pace,
             output_audio_codec="wav",
         )
-        return base64.b64decode(res.audios[0])
+        audios = getattr(res, "audios", None)
+        if not isinstance(audios, (list, tuple)) or not audios:
+            raise HTTPException(502, "Bulbul upstream returned no audio.")
+        audio = audios[0]
+        if not isinstance(audio, str) or not audio:
+            raise HTTPException(502, "Bulbul upstream returned invalid audio.")
+        try:
+            decoded = base64.b64decode(audio, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(502, "Bulbul upstream returned invalid base64 audio.") from exc
+        if not decoded:
+            raise HTTPException(502, "Bulbul upstream returned empty audio.")
+        return decoded
 
     if len(text_chunks) == 1:
         parts = [_synth(text_chunks[0])]
@@ -319,16 +353,52 @@ def document_start(file: UploadFile = File(...), language: str = Form("en-IN")):
 @router.get("/documents/{job_id}")
 @safe
 def document_status(job_id: str):
-    status = client().doc_ai.get_status(job_id=job_id).status.lower()
+    response_status = getattr(client().doc_ai.get_status(job_id=job_id), "status", None)
+    raw_status = getattr(response_status, "value", response_status)
+    if not isinstance(raw_status, str) or not raw_status.strip():
+        raise HTTPException(502, "Document upstream returned an invalid status.")
+    status = raw_status.strip().lower()
     if status not in {"completed", "partially_completed"}:
         return {"status": status, "done": status in {"failed", "rejected"}}
     link = client().doc_ai.get_download_url(job_id=job_id)
     raw = httpx.get(link.url, headers=getattr(link, "headers", None) or {}, timeout=60)
     raw.raise_for_status()
-    with zipfile.ZipFile(io.BytesIO(raw.content)) as zf:
-        pages = [zf.read(n).decode("utf-8", "ignore") for n in sorted(zf.namelist()) if n.endswith(".md")]
+    archive = io.BytesIO(raw.content)
+    if not zipfile.is_zipfile(archive):
+        raise HTTPException(502, "Document upstream returned invalid ZIP content.")
+    archive.seek(0)
+    pages: list[str] = []
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            bad_member = zf.testzip()
+            if bad_member is not None:
+                raise HTTPException(502, "Document upstream returned a corrupt ZIP archive.")
+            markdown_names = sorted(
+                n for n in zf.namelist()
+                if n.lower().endswith(".md") and not n.endswith("/")
+            )
+            if not markdown_names:
+                raise HTTPException(502, "The job finished but its download had no Markdown file.")
+            for name in markdown_names:
+                if name.startswith("/") or ".." in name.replace("\\", "/").split("/"):
+                    raise HTTPException(502, "Document upstream returned an invalid ZIP structure.")
+                info = zf.getinfo(name)
+                if info.is_dir():
+                    continue
+                content = zf.read(info)
+                try:
+                    page = content.decode("utf-8", "strict")
+                except UnicodeDecodeError as exc:
+                    raise HTTPException(502, "Document upstream returned invalid UTF-8 Markdown.") from exc
+                if not page.strip():
+                    continue
+                pages.append(page)
+    except HTTPException:
+        raise
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, OSError) as exc:
+        raise HTTPException(502, "Document upstream returned an invalid ZIP archive.") from exc
     if not pages:
-        raise HTTPException(502, "The job finished but its download had no Markdown file.")
+        raise HTTPException(502, "The job finished but its download had no valid Markdown content.")
     return {"status": status, "done": True, "text": "\n\n".join(pages)}
 
 
@@ -348,8 +418,15 @@ def dubbing_start(file: UploadFile = File(...), source: str = Form("en-IN"), tar
         client().dubbing.start(job_id=job.job_id)
     except ApiError:
         raise
-    except Exception:
-        pass  # known SDK quirk: start() can fail to parse a successful response
+    except httpx.TimeoutException as exc:
+        logger.error("Dubbing startup timed out for job %s", getattr(job, "job_id", "unknown"), exc_info=True)
+        raise HTTPException(502, "Dubbing startup timed out.") from exc
+    except httpx.HTTPError as exc:
+        logger.error("Dubbing startup network error for job %s", getattr(job, "job_id", "unknown"), exc_info=True)
+        raise HTTPException(502, f"Dubbing startup network error: {exc}") from exc
+    except Exception as exc:
+        logger.error("Dubbing startup failed for job %s", getattr(job, "job_id", "unknown"), exc_info=True)
+        raise HTTPException(502, f"Dubbing startup failed: {type(exc).__name__}: {exc}") from exc
     return {"job_id": job.job_id}
 
 

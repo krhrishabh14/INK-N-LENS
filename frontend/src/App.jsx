@@ -20,7 +20,6 @@ import {
   getVoicesFor,
   hasVoiceSupport,
   INDIAN_LANG_GROUPS,
-  Player,
   RangeSlider,
   Run,
   Select,
@@ -28,8 +27,9 @@ import {
   STORY_LENGTHS,
   STORY_MODES,
   Toast,
-  useTask,
 } from "./ui.jsx";
+
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 const PAGE_STORAGE_KEY = "ink-n-lens-page-draft";
 const RECENT_STORAGE_KEY = "ink-n-lens-recent-stories";
@@ -51,11 +51,155 @@ const SAMPLES = [
 
 const OPTION_KEYS = ["A", "B", "C", "D", "E", "F"];
 
+function useLatestTask() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const controllerRef = useRef(null);
+
+  useEffect(() => () => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+  }, []);
+
+  const cancel = useCallback(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setBusy(false);
+  }, []);
+
+  const run = useCallback(async (fn) => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      return await fn(controller);
+    } catch (err) {
+      if (controllerRef.current === controller && !controller.signal.aborted) {
+        setError(err?.message || "Something went wrong.");
+      }
+    } finally {
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+        setBusy(false);
+      }
+    }
+  }, []);
+
+  return { busy, error, setError, clearError: () => setError(""), run, cancel };
+}
+
+function validAudioUrl(value) {
+  if (
+    typeof value !== "string"
+    || !value.trim()
+    || ["undefined", "null"].includes(value.trim().toLowerCase())
+  ) return "";
+  try {
+    const url = new URL(value.trim(), API_BASE);
+    if (!["http:", "https:"].includes(url.protocol) || /(^|\/)undefined(?:\/|$)/i.test(url.pathname)) return "";
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
+
+function NarrationPlayer({ url, filename }) {
+  const audioRef = useRef(null);
+  const [audioState, setAudioState] = useState("loading");
+  const audioError = (error) => {
+    if (error?.name === "NotAllowedError") {
+      setAudioState("autoplay-blocked");
+      return;
+    }
+    if (error?.name === "AbortError") return;
+    const code = audioRef.current?.error?.code;
+    if (code === 3 || error?.name === "EncodingError") setAudioState("decode-error");
+    else if ([2, 4].includes(code) || ["NetworkError", "NotSupportedError"].includes(error?.name)) setAudioState("media-error");
+    else setAudioState("playback-error");
+  };
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !url) return undefined;
+    let active = true;
+    setAudioState("loading");
+    try {
+      const playPromise = audio.play();
+      playPromise?.catch((error) => {
+        if (active) audioError(error);
+      });
+    } catch (error) {
+      if (active) audioError(error);
+    }
+    return () => { active = false; };
+  }, [url]);
+
+  if (!url) return null;
+  const retry = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    setAudioState("loading");
+    audio.load();
+    try {
+      const playPromise = audio.play();
+      playPromise?.catch(audioError);
+    } catch (error) {
+      audioError(error);
+    }
+  };
+  const messages = {
+    loading: "Loading audio…",
+    buffering: "Buffering audio…",
+    playing: "Playing audio.",
+    ready: "Audio ready.",
+    finished: "Playback finished.",
+    "autoplay-blocked": "Your browser blocked autoplay. Press Play, or retry audio.",
+    "decode-error": "This audio could not be decoded. Retry loading it.",
+    "media-error": "Audio could not be loaded. Check your connection and retry.",
+    "playback-error": "Audio could not start. Retry playback.",
+  };
+  const canRetry = ["autoplay-blocked", "decode-error", "media-error", "playback-error"].includes(audioState);
+  return (
+    <div className="player-card wide">
+      <audio
+        ref={audioRef}
+        controls
+        src={url}
+        aria-label="Story narration audio"
+        onLoadStart={() => setAudioState("loading")}
+        onWaiting={() => setAudioState("buffering")}
+        onStalled={() => setAudioState("buffering")}
+        onCanPlay={() => setAudioState("ready")}
+        onPlaying={() => setAudioState("playing")}
+        onPause={(event) => {
+          if (!event.currentTarget.ended && !event.currentTarget.error) setAudioState("ready");
+        }}
+        onEnded={() => setAudioState("finished")}
+        onError={(event) => setAudioState(event.currentTarget.error?.code === 3 ? "decode-error" : "media-error")}
+      />
+      <a className="chip" href={url} download={filename}>
+        <Icon name="download" size={14} />
+        <span>Audio</span>
+      </a>
+      <span className="note" role="status" aria-live="polite">{messages[audioState]}</span>
+      {canRetry && (
+        <button type="button" className="chip" onClick={retry}>
+          <Icon name="volume" size={14} />
+          <span>Retry audio</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   const [language, setLanguage] = useState("en-IN");
   const [mode, setMode] = useState("story_and_quiz");
   const [length, setLength] = useState("medium");
   const [file, setFile] = useState(null);
+  const [fileError, setFileError] = useState("");
   const [result, setResult] = useState(null);
   const [resultLang, setResultLang] = useState("en-IN");
   const [resultMode, setResultMode] = useState("story_and_quiz");
@@ -66,18 +210,36 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   const [pace, setPace] = useState(1.0);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [recent, setRecent] = useState(() => loadStorage(RECENT_STORAGE_KEY, []));
-  const task = useTask();
-  const narrateTask = useTask();
+  const task = useLatestTask();
+  const narrateTask = useLatestTask();
+  const handleFileSelection = (nextFile) => {
+    if (!nextFile) {
+      setFile(null);
+      setFileError("");
+      return;
+    }
+    if (nextFile.size > MAX_UPLOAD_BYTES) {
+      setFileError(`${nextFile.name} exceeds the 25 MB upload limit. Choose a smaller file.`);
+      return;
+    }
+    setFileError("");
+    setFile(nextFile);
+  };
 
   const words = useMemo(() => countWords(page), [page]);
   const readMins = Math.max(1, Math.ceil(words / 200));
   const storyWords = useMemo(() => countWords(result?.story || ""), [result?.story]);
   const storyListenMins = Math.max(1, Math.round(storyWords / 145));
+  const currentStoryRef = useRef({ result, resultLang, resultKey, speaker, pace });
+  currentStoryRef.current = { result, resultLang, resultKey, speaker, pace };
+  const currentInputsRef = useRef(null);
+  currentInputsRef.current = { page, file, language, mode, length };
 
   const quiz = result?.quiz || [];
   const answeredCount = quiz.filter((_, i) => picked[i] !== undefined).length;
   const score = quiz.filter((q, i) => picked[i] === q.answer).length;
   const allAnswered = quiz.length > 0 && answeredCount === quiz.length;
+  const voiceDrawerOpen = voiceOpen && hasVoiceSupport(resultLang);
   const paragraphs = useMemo(
     () => (result?.story || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
     [result?.story]
@@ -87,6 +249,14 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
     setSpeaker(defaultVoiceFor(resultLang));
   }, [resultLang]);
 
+  useEffect(() => {
+    task.cancel();
+  }, [page, file, language, mode, length, task.cancel]);
+
+  useEffect(() => {
+    narrateTask.cancel();
+  }, [result, resultLang, narrateTask.cancel]);
+
   const saveRecent = (entry) => {
     setRecent((prev) => {
       const next = [entry, ...prev.filter((r) => r.story !== entry.story)].slice(0, 5);
@@ -95,10 +265,26 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
     });
   };
 
-  const generate = async () => {
+  const generate = async (controller) => {
+    const inputs = { page, file, language, mode, length };
+    narrateTask.cancel();
     setNarrationUrl("");
     narrateTask.clearError();
-    const data = await api("/process", form({ ...(file ? { file } : { text: page }), language, mode, length }));
+    const data = await api("/process", form({ ...(file ? { file } : { text: page }), language, mode, length }), {
+      signal: controller?.signal,
+    });
+    const latest = currentInputsRef.current;
+    if (
+      controller?.signal.aborted
+      || latest.page !== inputs.page
+      || latest.file !== inputs.file
+      || latest.language !== inputs.language
+      || latest.mode !== inputs.mode
+      || latest.length !== inputs.length
+    ) return;
+    if (!data.result || typeof data.result !== "object" || typeof data.result.story !== "string" || !data.result.story.trim()) {
+      throw new Error("Story response did not include a valid result and story.");
+    }
     setResult(data.result);
     setResultLang(language);
     setResultMode(data.mode || mode);
@@ -116,16 +302,27 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
     }
   };
 
-  const narrateStory = async () => {
+  const narrateStory = async (controller) => {
     if (!result?.story || !hasVoiceSupport(resultLang)) return;
+    const source = { result, resultLang, resultKey, speaker, pace };
     setNarrationUrl("");
     const data = await api("/narrate", {
       text: result.story,
       language: resultLang,
       speaker: speaker || defaultVoiceFor(resultLang),
       pace,
-    });
-    const fullUrl = data.audio_url?.startsWith("http") ? data.audio_url : `${API_BASE}${data.audio_url}`;
+    }, { signal: controller?.signal });
+    const latest = currentStoryRef.current;
+    if (
+      controller?.signal.aborted
+      || latest.result !== source.result
+      || latest.resultLang !== source.resultLang
+      || latest.resultKey !== source.resultKey
+      || latest.speaker !== source.speaker
+      || latest.pace !== source.pace
+    ) return;
+    const fullUrl = validAudioUrl(data.audio_url);
+    if (!fullUrl) throw new Error("Narration response did not include a valid audio_url.");
     setNarrationUrl(fullUrl);
   };
 
@@ -213,29 +410,29 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
       <div className="controls-stack">
         <DropZone
           file={file}
-          onFile={setFile}
+          onFile={handleFileSelection}
           accept=".pdf,.txt,.md"
           title="Upload a PDF, TXT, or MD"
           subtitle="Overrides the text box when attached (max 25 MB)"
         />
+        <ErrorAlert message={fileError} />
+        <div className="run-row mobile-generate-dock">
+          <Run
+            task={task}
+            icon="sparkles"
+            busyLabel="Weaving story…"
+            disabled={!page.trim() && !file}
+            onClick={generate}
+          >
+            Generate story · {STORY_MODES.find(([id]) => id === mode)?.[1]}
+          </Run>
+          <span className="shortcut-hint" aria-hidden="true">Ctrl+↵</span>
+        </div>
         <div className="controls-row equal">
           <Select label="Story language (23 Indian languages)" value={language} onChange={setLanguage} groups={INDIAN_LANG_GROUPS} />
           <Select label="Story style" value={mode} onChange={setMode} options={STORY_MODES} />
         </div>
         <Select label="Story length" value={length} onChange={setLength} options={STORY_LENGTHS} />
-      </div>
-
-      <div className="run-row">
-        <Run
-          task={task}
-          icon="sparkles"
-          busyLabel="Weaving story…"
-          disabled={!page.trim() && !file}
-          onClick={generate}
-        >
-          Reimagine · {STORY_MODES.find(([id]) => id === mode)?.[1]}
-        </Run>
-        <span className="shortcut-hint" aria-hidden="true">Ctrl+↵</span>
       </div>
 
       {recent.length > 0 && !task.busy && (
@@ -247,6 +444,8 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
               type="button"
               className={`chip-prompt ${result?.story === item.story ? "is-current" : ""}`}
               onClick={() => {
+                task.cancel();
+                narrateTask.cancel();
                 setResult({ story: item.story, quiz: item.quiz || [] });
                 setResultLang(item.language || "en-IN");
                 setResultMode(item.mode || "story_and_quiz");
@@ -265,7 +464,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
       {task.busy && (
         <div className="story-loading" aria-live="polite">
           <span className="story-loading-label">
-            <Icon name="sparkles" size={15} /> Weaving your narrative with Sarvam 105B…
+            Weaving your narrative with Sarvam 105B…
           </span>
           <div className="shimmer" />
           <div className="shimmer mid" />
@@ -325,24 +524,33 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
                 type="button"
                 className={`chip ${voiceOpen ? "is-active" : ""}`}
                 onClick={() => setVoiceOpen((v) => !v)}
-                aria-expanded={voiceOpen}
+                aria-expanded={voiceDrawerOpen}
+                aria-controls="story-voice-settings"
+                aria-label={`Voice settings, narration pace ${pace.toFixed(1)}×`}
               >
                 <span>Voice {pace.toFixed(1)}×</span>
               </button>
             )}
           </div>
 
-          <div className={`collapse-wrap ${voiceOpen && hasVoiceSupport(resultLang) ? "open" : ""}`} aria-hidden={!voiceOpen}>
+            <div
+              id="story-voice-settings"
+              ref={(node) => {
+                if (node) node.inert = !voiceDrawerOpen;
+              }}
+              className={`collapse-wrap ${voiceDrawerOpen ? "open" : ""}`}
+              aria-hidden={!voiceDrawerOpen}
+            >
             <div className="collapse-inner">
-              <div className="voice-drawer">
-                <Select label="Narrator voice" value={speaker} onChange={setSpeaker} options={getVoicesFor(resultLang)} />
-                <RangeSlider label="Narration pace" value={pace} onChange={setPace} min={0.75} max={1.5} step={0.05} />
+                <div className="voice-drawer" role="group" aria-label="Voice settings">
+                  <Select label="Narrator voice" value={speaker} onChange={setSpeaker} options={getVoicesFor(resultLang)} />
+                  <RangeSlider label="Narration pace" value={pace} onChange={setPace} min={0.75} max={1.5} step={0.05} />
               </div>
             </div>
-          </div>
+            </div>
 
           <ErrorAlert message={narrateTask.error} onDismiss={narrateTask.clearError} />
-          <Player url={narrationUrl} filename="ink-n-lens-narration.wav" />
+          <NarrationPlayer key={narrationUrl} url={narrationUrl} filename="ink-n-lens-narration.wav" />
 
           {quiz.length > 0 && (
             <div className="quiz-section">
@@ -388,10 +596,13 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
                         );
                       })}
                     </div>
-                    {chosen !== undefined && q.explanation && (
+                    {chosen !== undefined && (
                       <div className={`quiz-explain ${isRight ? "ok" : "bad"}`}>
                         <Icon name={isRight ? "check" : "alert"} size={15} />
-                        <span>{q.explanation}</span>
+                        <span role="status" aria-live="polite">
+                          {isRight ? "Correct." : `Incorrect. The correct answer is ${q.answer}.`}
+                          {q.explanation ? ` ${q.explanation}` : ""}
+                        </span>
                       </div>
                     )}
                   </div>
@@ -485,6 +696,7 @@ export default function App() {
   const toastTimer = useRef(null);
   const themeFadeTimer = useRef(null);
   const stageRef = useRef(null);
+  const healthController = useRef(null);
 
   const [theme, setTheme] = useState(() =>
     typeof document !== "undefined" && document.documentElement.dataset.theme === "dark" ? "dark" : "light"
@@ -515,6 +727,8 @@ export default function App() {
       window.removeEventListener("keydown", onKey);
       clearTimeout(toastTimer.current);
       clearTimeout(themeFadeTimer.current);
+      healthController.current?.abort();
+      healthController.current = null;
     };
   }, []);
 
@@ -558,17 +772,25 @@ export default function App() {
     document.documentElement.dataset.theme = next;
     try { localStorage.setItem("ink-n-lens-theme", next); } catch {}
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", next === "dark" ? "#12101c" : "#faf6ef");
+    if (meta) meta.setAttribute("content", next === "dark" ? "#181B1D" : "#F8F6F1");
   };
 
   const probe = useCallback(async () => {
+    healthController.current?.abort();
+    const controller = new AbortController();
+    healthController.current = controller;
     setHealth((h) => ({ ...h, state: "checking" }));
-    const res = await checkHealth();
-    setHealth({
-      state: res.ok ? "ok" : "down",
-      latencyMs: res.latencyMs,
-      info: res.info,
-    });
+    try {
+      const res = await checkHealth({ signal: controller.signal });
+      if (healthController.current !== controller) return;
+      setHealth({
+        state: res.ok ? "ok" : "down",
+        latencyMs: res.latencyMs,
+        info: res.info,
+      });
+    } finally {
+      if (healthController.current === controller) healthController.current = null;
+    }
   }, []);
 
   useEffect(() => { probe(); }, [probe]);
@@ -625,7 +847,6 @@ export default function App() {
       <div className="topbar">
         <div className="topbar-left">
           <span className="eyebrow-pill">
-            <Icon name="sparkles" size={14} />
             <span>Stories Reimagined · Sarvam AI</span>
           </span>
         </div>
@@ -670,6 +891,7 @@ export default function App() {
       <div className="layout">
         <section className="sheet sticky-desk desk-left">
           <SlidingTabs
+            idPrefix="reader-mode"
             items={[
               ["page", "Paste / Upload"],
               ["book", "Search a Book"],
@@ -682,9 +904,12 @@ export default function App() {
           />
           <div className="desk-mode-stage">
             <div
+              id="reader-mode-panel-page"
               className={`desk-pane ${deskTab === "page" ? "is-active" : "is-inactive"}`}
               data-dir="left"
               aria-hidden={deskTab !== "page"}
+              role="tabpanel"
+              aria-labelledby="reader-mode-tab-page"
             >
               <Story
                 page={page}
@@ -695,9 +920,12 @@ export default function App() {
               />
             </div>
             <div
+              id="reader-mode-panel-book"
               className={`desk-pane ${deskTab === "book" ? "is-active" : "is-inactive"}`}
               data-dir="right"
               aria-hidden={deskTab !== "book"}
+              role="tabpanel"
+              aria-labelledby="reader-mode-tab-book"
             >
               <BookAudio
                 onSendToPage={(text) => {
