@@ -5,20 +5,20 @@
 [![Live Frontend](https://img.shields.io/badge/FRONTEND-VERCEL_LIVE-111827?style=for-the-badge&logo=vercel&logoColor=white)](https://ink-n-lens-by-sarvam-ai.vercel.app)
 [![Live Backend](https://img.shields.io/badge/BACKEND-RENDER_LIVE-10B981?style=for-the-badge&logo=render&logoColor=white)](https://ink-n-lens-by-sarvam-ai.onrender.com/health)
 [![Interactive API Docs](https://img.shields.io/badge/API_DOCS-FASTAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://ink-n-lens-by-sarvam-ai.onrender.com/docs)
-[![React + Vite](https://img.shields.io/badge/UI-REACT_+_VITE-3B82F6?style=for-the-badge&logo=react&logoColor=white)](https://github.com/krhrishabh14/INK-N-LENS-BY-SARVAM-AI)
-[![Sarvam AI](https://img.shields.io/badge/POWERED_BY-SARVAM_AI-F59E0B?style=for-the-badge)](https://github.com/krhrishabh14/INK-N-LENS-BY-SARVAM-AI)
-[![Track](https://img.shields.io/badge/TRACK-READ_MORE_BOOKS-EC4899?style=for-the-badge)](https://github.com/krhrishabh14/INK-N-LENS-BY-SARVAM-AI)
+[![React + Vite](https://img.shields.io/badge/UI-REACT_+_VITE-3B82F6?style=for-the-badge&logo=react&logoColor=white)](https://github.com/krhrishabh14/INK-N-LENS)
+[![Sarvam AI](https://img.shields.io/badge/POWERED_BY-SARVAM_AI-F59E0B?style=for-the-badge)](https://github.com/krhrishabh14/INK-N-LENS)
+[![Track](https://img.shields.io/badge/TRACK-READ_MORE_BOOKS-EC4899?style=for-the-badge)](https://github.com/krhrishabh14/INK-N-LENS)
 
 *Turn books, essays, PDFs, scanned documents, and raw notes into vivid narratives, active-recall quizzes, narrated Bulbul audio, and multilingual study packs — across **23 Indian languages** and **52 verified Bulbul voices**, with all **11 Sarvam AI tools** live.*
 
-[🚀 Live Web App](https://ink-n-lens-by-sarvam-ai.vercel.app) • [🌐 Backend Health Check](https://ink-n-lens-by-sarvam-ai.onrender.com/health) • [📖 Interactive API Docs](https://ink-n-lens-by-sarvam-ai.onrender.com/docs) • [💻 GitHub Repository](https://github.com/krhrishabh14/INK-N-LENS-BY-SARVAM-AI)
+[🚀 Live Web App](https://ink-n-lens-by-sarvam-ai.vercel.app) • [🌐 Backend Health Check](https://ink-n-lens-by-sarvam-ai.onrender.com/health) • [📖 Interactive API Docs](https://ink-n-lens-by-sarvam-ai.onrender.com/docs) • [💻 GitHub Repository](https://github.com/krhrishabh14/INK-N-LENS)
 
 </div>
 ---
 
 ## 📱 Download the Android App
 
-### [⬇️ Download ink-n-lens.apk](https://github.com/krhrishabh14/INK-N-LENS-BY-SARVAM-AI/releases/latest/download/ink-n-lens.apk)
+### [⬇️ Download ink-n-lens.apk](https://github.com/krhrishabh14/INK-N-LENS/releases/latest/download/ink-n-lens.apk)
 
 **Install it (Android 10 or newer):**
 
@@ -98,7 +98,7 @@ Assamese (`as-IN`) • Urdu (`ur-IN`) • Nepali (`ne-IN`) • Konkani (`kok-IN`
 ## 🏗️ Project Structure
 
 ```text
-INK-N-LENS-BY-SARVAM-AI/
+INK-N-LENS/
 ├── backend/
 │   ├── generated_audio/      # Synthesized .wav / .mp3 narration output
 │   ├── main.py               # FastAPI app, CORS allowlist, language/speaker validation & audio streaming
@@ -163,7 +163,7 @@ INK-N-LENS-BY-SARVAM-AI/
 ### 1️⃣ Backend (FastAPI)
 
 ```powershell
-cd "INK-N-LENS-BY-SARVAM-AI\backend"
+cd "INK-N-LENS\backend"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -181,7 +181,7 @@ Or run from the repo root using the root virtual environment:
 ### 2️⃣ Frontend (React + Vite)
 
 ```powershell
-cd "INK-N-LENS-BY-SARVAM-AI\frontend"
+cd "INK-N-LENS\frontend"
 npm install
 npm run dev
 
