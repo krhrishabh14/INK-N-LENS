@@ -14,6 +14,7 @@
 [🚀 Live Web App](https://ink-n-lens.vercel.app) • [🌐 Backend Health Check](https://ink-n-lens-by-sarvam-ai.onrender.com/health) • [📖 Interactive API Docs](https://ink-n-lens-by-sarvam-ai.onrender.com/docs) • [💻 GitHub Repository](https://github.com/krhrishabh14/INK-N-LENS)
 
 </div>
+
 ---
 
 ## 📱 Download the Android App
@@ -158,6 +159,20 @@ INK-N-LENS/
 
 ---
 
+## 🔐 Sign-in & Auth Configuration
+
+Users can sign in with email or phone number and a password, or via Google OAuth. All API routes except `/health`, `/auth/*`, and `/audio/*` require an authenticated user.
+
+| Variable | Purpose |
+| --- | --- |
+| `AUTH_SECRET` | Long random secret used to sign session tokens |
+| `DATABASE_URL` | PostgreSQL connection string (without it, accounts fall back to SQLite and reset on free-host redeploys) |
+| `GOOGLE_CLIENT_ID` | OAuth web client ID; register your deployment origin under **Authorized JavaScript origins** |
+
+> **Auth limitations:** Email addresses and phone numbers are not currently verified (no OTP or email confirmation link), and password reset is not yet implemented.
+
+---
+
 ## 🛠️ Local Setup
 
 ### 1️⃣ Backend (FastAPI)
@@ -196,7 +211,7 @@ Copy `.env.example` to `.env` in `frontend/` and set `VITE_API_BASE_URL` to `htt
 * **Frontend (Vercel):** [ink-n-lens.vercel.app](https://ink-n-lens.vercel.app)
 * **Backend (Render):** [ink-n-lens-by-sarvam-ai.onrender.com](https://ink-n-lens-by-sarvam-ai.onrender.com) (`uvicorn main:app --host 0.0.0.0 --port $PORT`)
 * **Environment Variables:**
-* Backend: `SARVAM_API_KEY`, `CORS_ORIGINS` (comma-separated allowlist; avoid `*` with credentials enabled)
+* Backend: `SARVAM_API_KEY`, `CORS_ORIGINS` (comma-separated allowlist; avoid `*` with credentials enabled), `AUTH_SECRET`, `DATABASE_URL`, `GOOGLE_CLIENT_ID`
 * Frontend: `VITE_API_BASE_URL`, optional `VITE_VOICE_AGENT_URL`
 
 
@@ -234,20 +249,13 @@ Invoke-WebRequest -Uri "$BASE$($narrate.audio_url)" -OutFile (Join-Path $env:TEM
 
 ---
 
-Built by **Hrishabh Kumar** ([@krhrishabh14](https://github.com/krhrishabh14)) • Team **QUAD ENGINEERS**
+## 🤝 Contributors & AI Assistance
 
-*Sarvam Year-End Hackathon (Dec 25–30, 2026)*
+Built by **Hrishabh Kumar** ([@krhrishabh14](https://github.com/krhrishabh14)) • Team **QUAD ENGINEERS** for the **Sarvam Year-End Hackathon (Dec 25–30, 2026)**.
 
-## Sign-in
+AI coding assistants were used during development and may appear in the repository's contributor graph:
 
-Email or phone number with a password, plus Google. All API routes except `/health`, `/auth/*` and `/audio/*` need a signed-in user.
+* **Claude** ([@claude](https://github.com/claude)) — Code assistance, debugging, refactoring, and documentation drafting.
+* **GitHub Copilot** ([@Copilot](https://github.com/apps/github-copilot-cli)) — Inline completions, boilerplate suggestions, and quick edits.
 
-Set these on the backend host:
-
-| Variable | Purpose |
-| --- | --- |
-| `AUTH_SECRET` | Long random string that signs sessions |
-| `DATABASE_URL` | Postgres URL. Without it, accounts are stored in SQLite and are lost when a free host redeploys |
-| `GOOGLE_CLIENT_ID` | OAuth web client ID; add your site under "Authorized JavaScript origins" |
-
-Phone numbers and email addresses are not verified (no OTP or email link), and there is no password reset.
+All product direction, Sarvam AI integrations, architecture choices, testing, and final code reviews were led and verified by **Hrishabh Kumar**.
