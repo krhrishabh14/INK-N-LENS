@@ -8,7 +8,9 @@ import {
   downloadText,
   form,
   loadStorage,
-  saveStorage, plainText } from "./api.js";
+  saveStorage,
+  plainText,
+} from "./api.js";
 import BookAudio from "./BookAudio.jsx";
 import { Icon } from "./icons.jsx";
 import { TOOLS } from "./tools.jsx";
@@ -32,21 +34,15 @@ import {
 } from "./ui.jsx";
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_UNDO_HISTORY = 10;
+const SIDEBAR_BREAKPOINT = 960;
 
 const PAGE_STORAGE_KEY = "ink-n-lens-page-draft";
 const RECENT_STORAGE_KEY = "ink-n-lens-recent-stories";
+const SIDEBAR_STORAGE_KEY = "ink-n-lens-sidebar";
+const THEME_STORAGE_KEY = "ink-n-lens-theme";
 
-function uniqueRecentStories(entries) {
-  if (!Array.isArray(entries)) return [];
-  const seen = new Set();
-  return entries.filter((entry) => {
-    if (!entry || typeof entry.story !== "string") return false;
-    const key = entry.story.trim().replace(/\s+/g, " ").toLocaleLowerCase();
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).slice(0, 5);
-}
+const STORY_MODE_LABELS = Object.fromEntries(STORY_MODES);
 
 const SAMPLES = [
   {
@@ -62,6 +58,34 @@ const SAMPLES = [
     text: "Every July, before the first rain hits the tiled roofs of Kochi, Meera finds an unstamped envelope tucked inside the brass mailbox. Each letter describes a place she has never visited—yet remembers vividly in her dreams.",
   },
 ];
+
+const ROTATING_LANGUAGES = [
+  ["English", "en"],
+  ["हिन्दी", "hi"],
+  ["বাংলা", "bn"],
+  ["தமிழ்", "ta"],
+  ["తెలుగు", "te"],
+  ["मराठी", "mr"],
+  ["ગુજરાતી", "gu"],
+  ["ಕನ್ನಡ", "kn"],
+  ["മലയാളം", "ml"],
+  ["ਪੰਜਾਬੀ", "pa"],
+  ["ଓଡ଼ିଆ", "or"],
+];
+
+function uniqueRecentStories(entries) {
+  if (!Array.isArray(entries)) return [];
+  const seen = new Set();
+  return entries
+    .filter((entry) => {
+      if (!entry || typeof entry.story !== "string") return false;
+      const key = entry.story.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 5);
+}
 
 function useLatestTask() {
   const [busy, setBusy] = useState(false);
@@ -104,13 +128,17 @@ function useLatestTask() {
 
 function validAudioUrl(value) {
   if (
-    typeof value !== "string"
-    || !value.trim()
-    || ["undefined", "null"].includes(value.trim().toLowerCase())
-  ) return "";
+    typeof value !== "string" ||
+    !value.trim() ||
+    ["undefined", "null"].includes(value.trim().toLowerCase())
+  ) {
+    return "";
+  }
   try {
     const url = new URL(value.trim(), API_BASE);
-    if (!["http:", "https:"].includes(url.protocol) || /(^|\/)undefined(?:\/|$)/i.test(url.pathname)) return "";
+    if (!["http:", "https:"].includes(url.protocol) || /(^|\/)undefined(?:\/|$)/i.test(url.pathname)) {
+      return "";
+    }
     return url.toString();
   } catch {
     return "";
@@ -119,83 +147,80 @@ function validAudioUrl(value) {
 
 function NarrationPlayer({ url, filename }) {
   const audioRef = useRef(null);
-  const [audioState, setAudioState] = useState("loading");
-  const audioError = (error) => {
-    if (error?.name === "NotAllowedError") {
-      setAudioState("autoplay-blocked");
-      return;
-    }
-    if (error?.name === "AbortError") return;
+  const [audioState, setAudioState] = useState("idle");
+
+  const classifyAudioError = (error) => {
+    if (error?.name === "NotAllowedError") return "autoplay-blocked";
     const code = audioRef.current?.error?.code;
-    if (code === 3 || error?.name === "EncodingError") setAudioState("decode-error");
-    else if ([2, 4].includes(code) || ["NetworkError", "NotSupportedError"].includes(error?.name)) setAudioState("media-error");
-    else setAudioState("playback-error");
+    if (code === 3 || error?.name === "EncodingError") return "decode-error";
+    if ([2, 4].includes(code) || ["NetworkError", "NotSupportedError"].includes(error?.name)) {
+      return "media-error";
+    }
+    return "playback-error";
   };
 
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !url) return undefined;
-    let active = true;
-    setAudioState("loading");
-    try {
-      const playPromise = audio.play();
-      playPromise?.catch((error) => {
-        if (active) audioError(error);
-      });
-    } catch (error) {
-      if (active) audioError(error);
-    }
-    return () => { active = false; };
+    setAudioState(url ? "loading" : "idle");
   }, [url]);
 
   if (!url) return null;
+
   const retry = () => {
     const audio = audioRef.current;
     if (!audio) return;
     setAudioState("loading");
     audio.load();
-    try {
-      const playPromise = audio.play();
-      playPromise?.catch(audioError);
-    } catch (error) {
-      audioError(error);
-    }
+    audio.play()?.catch((err) => {
+      if (err?.name !== "AbortError") setAudioState(classifyAudioError(err));
+    });
   };
+
   const messages = {
+    idle: "",
     loading: "Loading audio…",
     buffering: "Buffering audio…",
     playing: "Playing audio.",
-    ready: "Audio ready.",
+    ready: "Audio ready — press Play.",
     finished: "Playback finished.",
-    "autoplay-blocked": "Your browser blocked autoplay. Press Play, or retry audio.",
-    "decode-error": "This audio could not be decoded. Retry loading it.",
-    "media-error": "Audio could not be loaded. Check your connection and retry.",
-    "playback-error": "Audio could not start. Retry playback.",
+    "autoplay-blocked": "Browser blocked playback. Press Play or retry.",
+    "decode-error": "Could not decode audio. Retry loading.",
+    "media-error": "Could not load audio. Check connection and retry.",
+    "playback-error": "Playback failed. Retry.",
   };
-  const canRetry = ["autoplay-blocked", "decode-error", "media-error", "playback-error"].includes(audioState);
+
+  const canRetry = [
+    "autoplay-blocked",
+    "decode-error",
+    "media-error",
+    "playback-error",
+  ].includes(audioState);
+
   return (
     <div className="player-card wide">
       <audio
         ref={audioRef}
         controls
+        preload="metadata"
         src={url}
         aria-label="Story narration audio"
         onLoadStart={() => setAudioState("loading")}
         onWaiting={() => setAudioState("buffering")}
         onStalled={() => setAudioState("buffering")}
-        onCanPlay={() => setAudioState("ready")}
+        onCanPlay={() => setAudioState((s) => (s === "playing" ? s : "ready"))}
         onPlaying={() => setAudioState("playing")}
-        onPause={(event) => {
-          if (!event.currentTarget.ended && !event.currentTarget.error) setAudioState("ready");
+        onPause={(e) => {
+          if (!e.currentTarget.ended && !e.currentTarget.error) setAudioState("ready");
         }}
         onEnded={() => setAudioState("finished")}
-        onError={(event) => setAudioState(event.currentTarget.error?.code === 3 ? "decode-error" : "media-error")}
+        onError={(e) => setAudioState(e.currentTarget.error?.code === 3 ? "decode-error" : "media-error")}
       />
       <a className="chip" href={url} download={filename}>
         <Icon name="download" size={14} />
         <span>Audio</span>
       </a>
-      <span className="note" role="status" aria-live="polite">{messages[audioState]}</span>
+      <span className="note" role="status" aria-live="polite">
+        {messages[audioState]}
+      </span>
       {canRetry && (
         <button type="button" className="chip" onClick={retry}>
           <Icon name="volume" size={14} />
@@ -206,7 +231,7 @@ function NarrationPlayer({ url, filename }) {
   );
 }
 
-function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
+function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequireAuth }) {
   const [language, setLanguage] = useState("en-IN");
   const [mode, setMode] = useState("story_and_quiz");
   const [length, setLength] = useState("medium");
@@ -221,12 +246,17 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   const [pace, setPace] = useState(1.0);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [recent, setRecent] = useState(() => uniqueRecentStories(loadStorage(RECENT_STORAGE_KEY, [])));
+
   const task = useLatestTask();
   const narrateTask = useLatestTask();
+
   const handleFileSelection = (nextFile) => {
     if (!nextFile) {
       setFile(null);
       setFileError("");
+      return;
+    }
+    if (isGuest && onRequireAuth?.("upload files")) {
       return;
     }
     if (nextFile.size > MAX_UPLOAD_BYTES) {
@@ -241,9 +271,11 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   const readMins = Math.max(1, Math.ceil(words / 200));
   const storyWords = useMemo(() => countWords(result?.story || ""), [result?.story]);
   const storyListenMins = Math.max(1, Math.round(storyWords / 145));
+
   const currentStoryRef = useRef({ result, resultLang, resultKey, speaker, pace });
   currentStoryRef.current = { result, resultLang, resultKey, speaker, pace };
-  const currentInputsRef = useRef(null);
+
+  const currentInputsRef = useRef({ page, file, language, mode, length });
   currentInputsRef.current = { page, file, language, mode, length };
 
   const voiceDrawerOpen = voiceOpen && hasVoiceSupport(resultLang);
@@ -257,83 +289,102 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
     setSpeaker(defaultVoiceFor(resultLang));
   }, [resultLang]);
 
-  useEffect(() => {
-    task.cancel();
-  }, [page, file, language, mode, length, task.cancel]);
-
-  useEffect(() => {
-    narrateTask.cancel();
-  }, [result, resultLang, narrateTask.cancel]);
-
-  const saveRecent = (entry) => {
+  const saveRecent = useCallback((entry) => {
     setRecent((prev) => {
       const next = uniqueRecentStories([entry, ...prev]);
       saveStorage(RECENT_STORAGE_KEY, next);
       return next;
     });
-  };
+  }, []);
 
   const generate = async (controller) => {
+    if (isGuest && onRequireAuth?.("generate live stories")) return;
+
     const inputs = { page, file, language, mode, length };
     narrateTask.cancel();
     setNarrationUrl("");
     narrateTask.clearError();
-    const data = await api("/process", form({ ...(file ? { file } : { text: page }), language, mode, length }), {
-      signal: controller?.signal,
-    });
+
+    const data = await api(
+      "/process",
+      form({ ...(file ? { file } : { text: page }), language, mode, length }),
+      { signal: controller?.signal }
+    );
+
     const latest = currentInputsRef.current;
     if (
-      controller?.signal.aborted
-      || latest.page !== inputs.page
-      || latest.file !== inputs.file
-      || latest.language !== inputs.language
-      || latest.mode !== inputs.mode
-      || latest.length !== inputs.length
-    ) return;
-    if (!data.result || typeof data.result !== "object" || typeof data.result.story !== "string" || !data.result.story.trim()) {
+      controller?.signal.aborted ||
+      latest.page !== inputs.page ||
+      latest.file !== inputs.file ||
+      latest.language !== inputs.language ||
+      latest.mode !== inputs.mode ||
+      latest.length !== inputs.length
+    ) {
+      return;
+    }
+
+    if (
+      !data?.result ||
+      typeof data.result !== "object" ||
+      typeof data.result.story !== "string" ||
+      !data.result.story.trim()
+    ) {
       throw new Error("Story response did not include a valid result and story.");
     }
+
+    const nextMode = data.mode || mode;
     setResult(data.result);
     setResultLang(language);
-    setResultMode(data.mode || mode);
+    setResultMode(nextMode);
     setResultKey((k) => k + 1);
-    if (data.result?.story) {
-      saveRecent({
-        id: Date.now(),
-        label: data.result.story.slice(0, 36).trim() + (data.result.story.length > 36 ? "…" : ""),
-        language,
-        mode: data.mode || mode,
-        story: data.result.story,
-        quiz: data.result.quiz || [],
-      });
-    }
+
+    saveRecent({
+      id: Date.now(),
+      label: `${data.result.story.slice(0, 36).trim()}${data.result.story.length > 36 ? "…" : ""}`,
+      language,
+      mode: nextMode,
+      story: data.result.story,
+      quiz: data.result.quiz || [],
+    });
   };
 
   const narrateStory = async (controller) => {
+    if (isGuest && onRequireAuth?.("generate voice narration")) return;
     if (!result?.story || !hasVoiceSupport(resultLang)) return;
+
     const source = { result, resultLang, resultKey, speaker, pace };
     setNarrationUrl("");
-    const data = await api("/narrate", {
-      text: result.story,
-      language: resultLang,
-      speaker: speaker || defaultVoiceFor(resultLang),
-      pace,
-    }, { signal: controller?.signal });
+
+    const data = await api(
+      "/narrate",
+      {
+        text: result.story,
+        language: resultLang,
+        speaker: speaker || defaultVoiceFor(resultLang),
+        pace,
+      },
+      { signal: controller?.signal }
+    );
+
     const latest = currentStoryRef.current;
     if (
-      controller?.signal.aborted
-      || latest.result !== source.result
-      || latest.resultLang !== source.resultLang
-      || latest.resultKey !== source.resultKey
-      || latest.speaker !== source.speaker
-      || latest.pace !== source.pace
-    ) return;
-    const fullUrl = validAudioUrl(data.audio_url);
+      controller?.signal.aborted ||
+      latest.result !== source.result ||
+      latest.resultLang !== source.resultLang ||
+      latest.resultKey !== source.resultKey ||
+      latest.speaker !== source.speaker ||
+      latest.pace !== source.pace
+    ) {
+      return;
+    }
+
+    const fullUrl = validAudioUrl(data?.audio_url);
     if (!fullUrl) throw new Error("Narration response did not include a valid audio_url.");
     setNarrationUrl(fullUrl);
   };
 
-  const modeLabel = STORY_MODES.find(([id]) => id === resultMode)?.[1] || "Story + Quiz";
+  const modeLabel = STORY_MODE_LABELS[resultMode] || "Story + Quiz";
+  const currentModeLabel = STORY_MODE_LABELS[mode] || "Story + Quiz";
 
   return (
     <div className="page">
@@ -420,7 +471,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
           onFile={handleFileSelection}
           accept=".pdf,.txt,.md"
           title="Upload a PDF, TXT, or MD"
-          subtitle="Overrides the text box when attached (max 25 MB)"
+          subtitle={isGuest ? "Sign in to upload files (max 25 MB)" : "Overrides the text box when attached (max 25 MB)"}
         />
         <ErrorAlert message={fileError} />
         <div className="run-row mobile-generate-dock">
@@ -431,12 +482,17 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
             disabled={!page.trim() && !file}
             onClick={generate}
           >
-            Generate story · {STORY_MODES.find(([id]) => id === mode)?.[1]}
+            {isGuest ? "Sign in to generate story" : `Generate story · ${currentModeLabel}`}
           </Run>
           <span className="shortcut-hint" aria-hidden="true">Ctrl+↵</span>
         </div>
         <div className="controls-row equal">
-          <Select label="Story language (23 Indian languages)" value={language} onChange={setLanguage} groups={INDIAN_LANG_GROUPS} />
+          <Select
+            label="Story language (23 Indian languages)"
+            value={language}
+            onChange={setLanguage}
+            groups={INDIAN_LANG_GROUPS}
+          />
           <Select label="Story style" value={mode} onChange={setMode} options={STORY_MODES} />
         </div>
         <Select label="Story length" value={length} onChange={setLength} options={STORY_LENGTHS} />
@@ -469,9 +525,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
 
       {task.busy && (
         <div className="story-loading" aria-live="polite">
-          <span className="story-loading-label">
-            Weaving your narrative with Sarvam 105B…
-          </span>
+          <span className="story-loading-label">Weaving your narrative with Sarvam 105B…</span>
           <div className="shimmer" />
           <div className="shimmer mid" />
           <div className="shimmer short" />
@@ -513,7 +567,11 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
               type="button"
               className="chip"
               disabled={narrateTask.busy || !hasVoiceSupport(resultLang)}
-              title={hasVoiceSupport(resultLang) ? "Narrate with Bulbul TTS" : "Direct voice narration supports the 11 voice-enabled languages"}
+              title={
+                hasVoiceSupport(resultLang)
+                  ? "Narrate with Bulbul TTS"
+                  : "Direct voice narration supports the 11 voice-enabled languages"
+              }
               onClick={() => narrateTask.run(narrateStory)}
             >
               <Icon name="volume" size={14} />
@@ -521,7 +579,9 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
                 {narrateTask.busy
                   ? "Narrating…"
                   : hasVoiceSupport(resultLang)
-                  ? "Listen (Bulbul)"
+                  ? isGuest
+                    ? "Sign in to narrate"
+                    : "Listen (Bulbul)"
                   : "Voice unavailable"}
               </span>
             </button>
@@ -539,21 +599,33 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
             )}
           </div>
 
-            <div
-              id="story-voice-settings"
-              ref={(node) => {
-                if (node) node.inert = !voiceDrawerOpen;
-              }}
-              className={`collapse-wrap ${voiceDrawerOpen ? "open" : ""}`}
-              aria-hidden={!voiceDrawerOpen}
-            >
+          <div
+            id="story-voice-settings"
+            ref={(node) => {
+              if (node) node.inert = !voiceDrawerOpen;
+            }}
+            className={`collapse-wrap ${voiceDrawerOpen ? "open" : ""}`}
+            aria-hidden={!voiceDrawerOpen}
+          >
             <div className="collapse-inner">
-                <div className="voice-drawer" role="group" aria-label="Voice settings">
-                  <Select label="Narrator voice" value={speaker} onChange={setSpeaker} options={getVoicesFor(resultLang)} />
-                  <RangeSlider label="Narration pace" value={pace} onChange={setPace} min={0.75} max={1.5} step={0.05} />
+              <div className="voice-drawer" role="group" aria-label="Voice settings">
+                <Select
+                  label="Narrator voice"
+                  value={speaker}
+                  onChange={setSpeaker}
+                  options={getVoicesFor(resultLang)}
+                />
+                <RangeSlider
+                  label="Narration pace"
+                  value={pace}
+                  onChange={setPace}
+                  min={0.75}
+                  max={1.5}
+                  step={0.05}
+                />
               </div>
             </div>
-            </div>
+          </div>
 
           <ErrorAlert message={narrateTask.error} onDismiss={narrateTask.clearError} />
           <NarrationPlayer key={narrationUrl} url={narrationUrl} filename="ink-n-lens-narration.wav" />
@@ -565,56 +637,47 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   );
 }
 
-const WORDS = [
-  ["English", "en"],
-  ["हिन्दी", "hi"],
-  ["বাংলা", "bn"],
-  ["தமிழ்", "ta"],
-  ["తెలుగు", "te"],
-  ["मराठी", "mr"],
-  ["ગુજરાતી", "gu"],
-  ["ಕನ್ನಡ", "kn"],
-  ["മലയാളം", "ml"],
-  ["ਪੰਜਾਬੀ", "pa"],
-  ["ଓଡ଼ିଆ", "or"],
-];
-
 function RotatingWord() {
-  const [i, setI] = useState(0);
-  const [prev, setPrev] = useState(null);
+  const [index, setIndex] = useState(0);
+  const [prevIndex, setPrevIndex] = useState(null);
 
   useEffect(() => {
-    const t = setInterval(() => {
-      setI((cur) => {
-        setPrev(cur);
-        return (cur + 1) % WORDS.length;
+    const timer = setInterval(() => {
+      setIndex((cur) => {
+        setPrevIndex(cur);
+        return (cur + 1) % ROTATING_LANGUAGES.length;
       });
     }, 2400);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
   }, []);
+
+  const current = ROTATING_LANGUAGES[index];
+  const previous = prevIndex !== null ? ROTATING_LANGUAGES[prevIndex] : null;
 
   return (
     <span className="word-slot" aria-live="polite">
-      {prev !== null && prev !== i && (
-        <span className="word-item out" key={`out-${prev}-${i}`} lang={WORDS[prev][1]} aria-hidden="true">
-          {WORDS[prev][0]}
+      {previous && prevIndex !== index && (
+        <span className="word-item out" key={`out-${prevIndex}-${index}`} lang={previous[1]} aria-hidden="true">
+          {previous[0]}
         </span>
       )}
-      <span className="word-item in" key={`in-${i}`} lang={WORDS[i][1]}>
-        {WORDS[i][0]}
+      <span className="word-item in" key={`in-${index}`} lang={current[1]}>
+        {current[0]}
       </span>
     </span>
   );
 }
 
-export default function App({ user, onSignOut }) {
+export default function App({ user, onSignOut, isGuest = false, onRequireAuth }) {
   const [page, setPage] = useState(() => {
     const saved = loadStorage(PAGE_STORAGE_KEY, "");
     return typeof saved === "string" && saved.length > 0 ? saved : SAMPLES[0].text;
   });
   const [history, setHistory] = useState([]);
   const [view, setView] = useState("home");
-  const [sideOpen, setSideOpen] = useState(() => window.innerWidth > 960 && loadStorage("ink-n-lens-sidebar", true));
+  const [sideOpen, setSideOpen] = useState(
+    () => window.innerWidth > SIDEBAR_BREAKPOINT && loadStorage(SIDEBAR_STORAGE_KEY, true)
+  );
   const [deskTab, setDeskTab] = useState("page");
   const [toast, setToast] = useState("");
   const toastTimer = useRef(null);
@@ -626,11 +689,9 @@ export default function App({ user, onSignOut }) {
   );
   const [health, setHealth] = useState({ state: "checking", latencyMs: null, info: null });
 
-
-  // Debounced draft persistence
   useEffect(() => {
-    const t = setTimeout(() => saveStorage(PAGE_STORAGE_KEY, page), 350);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => saveStorage(PAGE_STORAGE_KEY, page), 350);
+    return () => clearTimeout(timer);
   }, [page]);
 
   const notify = useCallback((msg) => {
@@ -653,23 +714,25 @@ export default function App({ user, onSignOut }) {
     };
   }, []);
 
+  const pushHistory = useCallback((prevText) => {
+    setHistory((h) => [...h.slice(-(MAX_UNDO_HISTORY - 1)), prevText]);
+  }, []);
+
   const setPageWithUndo = useCallback(
     (nextText, record = true) => {
-      if (record && nextText !== page) {
-        setHistory((h) => [...h.slice(-9), page]);
-      }
+      if (record && nextText !== page) pushHistory(page);
       setPage(nextText);
     },
-    [page]
+    [page, pushHistory]
   );
 
   const sendToPage = useCallback(
     (nextText) => {
-      setHistory((h) => [...h.slice(-9), page]);
+      pushHistory(page);
       setPage(nextText);
       notify("Sent to your page");
     },
-    [page, notify]
+    [page, pushHistory, notify]
   );
 
   const handleUndo = useCallback(() => {
@@ -681,20 +744,24 @@ export default function App({ user, onSignOut }) {
     });
   }, [notify]);
 
-  const toggleTheme = () => {
-    const next = theme === "dark" ? "light" : "dark";
-    document.documentElement.classList.add("theme-transitioning");
-    clearTimeout(themeFadeTimer.current);
-    themeFadeTimer.current = setTimeout(
-      () => document.documentElement.classList.remove("theme-transitioning"),
-      420
-    );
-    setTheme(next);
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem("ink-n-lens-theme", next); } catch {}
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", next === "dark" ? "#181B1D" : "#F8F6F1");
-  };
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      document.documentElement.classList.add("theme-transitioning");
+      clearTimeout(themeFadeTimer.current);
+      themeFadeTimer.current = setTimeout(
+        () => document.documentElement.classList.remove("theme-transitioning"),
+        420
+      );
+      document.documentElement.dataset.theme = next;
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {}
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute("content", next === "dark" ? "#181B1D" : "#F8F6F1");
+      return next;
+    });
+  }, []);
 
   const probe = useCallback(async () => {
     healthController.current?.abort();
@@ -714,20 +781,28 @@ export default function App({ user, onSignOut }) {
     }
   }, []);
 
-  useEffect(() => { probe(); }, [probe]);
+  useEffect(() => {
+    probe();
+  }, [probe]);
 
   const selectView = useCallback((nextId) => {
     setView(nextId);
-    if (window.innerWidth <= 960) setSideOpen(false);
+    if (window.innerWidth <= SIDEBAR_BREAKPOINT) setSideOpen(false);
     window.scrollTo({ top: 0 });
   }, []);
 
-  const toggleSide = () => {
-    setSideOpen(!sideOpen);
-    if (window.innerWidth > 960) saveStorage("ink-n-lens-sidebar", !sideOpen);
-  };
+  const toggleSide = useCallback(() => {
+    setSideOpen((prev) => {
+      const next = !prev;
+      if (window.innerWidth > SIDEBAR_BREAKPOINT) saveStorage(SIDEBAR_STORAGE_KEY, next);
+      return next;
+    });
+  }, []);
 
-  const activeName = TOOLS.find(([id]) => id === view)?.[1] || "Story desk";
+  const activeName = useMemo(
+    () => TOOLS.find(([id]) => id === view)?.[1] || "Story desk",
+    [view]
+  );
 
   const statusLabel =
     health.state === "ok"
@@ -748,18 +823,36 @@ export default function App({ user, onSignOut }) {
         <div className="topbar">
           <div className="topbar-left">
             {!sideOpen && (
-              <button type="button" className="icon-btn" onClick={toggleSide} aria-label="Show tools" aria-controls="sidebar" title="Show tools">
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={toggleSide}
+                aria-label="Show tools"
+                aria-controls="sidebar"
+                title="Show tools"
+              >
                 <PanelIcon />
               </button>
             )}
             <span className="view-title">{activeName}</span>
           </div>
           <div className="topbar-right">
-            <button type="button" className={`status-pill ${health.state}`} onClick={probe} title={statusTitle}>
+            <button
+              type="button"
+              className={`status-pill ${health.state}`}
+              onClick={probe}
+              title={statusTitle}
+            >
               <span className="status-dot" />
               <span>{statusLabel}</span>
             </button>
-            <ProfileMenu user={user} onSignOut={onSignOut} theme={theme} onToggleTheme={toggleTheme} docsUrl={`${API_BASE}/docs`} />
+            <ProfileMenu
+              user={user}
+              onSignOut={onSignOut}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              docsUrl={`${API_BASE}/docs`}
+            />
           </div>
         </div>
 
@@ -800,6 +893,8 @@ export default function App({ user, onSignOut }) {
                 canUndo={history.length > 0}
                 onUndo={handleUndo}
                 notify={notify}
+                isGuest={isGuest}
+                onRequireAuth={onRequireAuth}
               />
             </div>
             <div
@@ -821,10 +916,14 @@ export default function App({ user, onSignOut }) {
           </div>
         </section>
 
-        {/* All panels stay mounted so results survive switching tools. */}
         <div className="panel-stage">
           {TOOLS.map(([id, name, blurb, iconName, color, Tool, , badge]) => (
-            <section key={id} className={`panel sheet ${view === id ? "is-active" : "is-inactive"}`} aria-hidden={view !== id} style={{ "--c": color }}>
+            <section
+              key={id}
+              className={`panel sheet ${view === id ? "is-active" : "is-inactive"}`}
+              aria-hidden={view !== id}
+              style={{ "--c": color }}
+            >
               <div className="panel-head">
                 <div className="section-title-group">
                   <span className="badge-icon" style={{ "--c": color }}>
