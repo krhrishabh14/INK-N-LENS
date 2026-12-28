@@ -62,6 +62,7 @@ export default function AuthGate({ children }) {
           </>
         )}
         {state.status === "out" && <AuthForm googleId={state.googleId} onSignIn={signIn} />}
+        <a className="auth-note" href="/privacy.html">Privacy policy</a>
       </div>
     </main>
   );
