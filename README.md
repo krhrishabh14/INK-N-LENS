@@ -16,6 +16,20 @@
 </div>
 ---
 
+## 📱 Download the Android App
+
+### [⬇️ Download ink-n-lens.apk](https://github.com/krhrishabh14/INK-N-LENS-BY-SARVAM-AI/releases/latest/download/ink-n-lens.apk)
+
+**Install it (Android 10 or newer):**
+
+1. Open the link above on your phone and download the file.
+2. Tap the downloaded file. If Android asks, allow your browser to install apps.
+3. Tap **Install**, then open **Ink n Lens**.
+
+The app opens the live web app, so it needs an internet connection. Log in with email or phone and a password (Google sign-in is not available in the app). This is a debug build for testing: to update, uninstall the old app first. The source is in [`android/`](android/).
+
+---
+
 ## ✨ What Ink n Lens Does
 
 | Feature | Description | Stack |
@@ -237,11 +251,3 @@ Set these on the backend host:
 | `GOOGLE_CLIENT_ID` | OAuth web client ID; add your site under "Authorized JavaScript origins" |
 
 Phone numbers and email addresses are not verified (no OTP or email link), and there is no password reset.
-
----
-
-## 📱 Android App
-
-`android/` holds a Kotlin app that opens the live web app and adds file upload, microphone recording and saving to Downloads. It needs Android 10 or newer and an internet connection. Google sign-in is hidden in the app, so use email or phone with a password.
-
-**Get the APK:** open the **Actions** tab → **Android APK** → the latest successful run → download `ink-n-lens-apk` (you need to be signed in to GitHub).
