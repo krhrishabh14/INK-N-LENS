@@ -34,7 +34,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 
-private const val SITE = "https://ink-n-lens-by-sarvam-ai.vercel.app"
+private const val SITE = "https://ink-n-lens.vercel.app"
 private const val FILE_REQUEST = 1
 private const val MIC_REQUEST = 2
 

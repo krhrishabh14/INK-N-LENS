@@ -2,7 +2,7 @@
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0F172A,50:6D28D9,100:F59E0B&height=210&section=header&text=Ink%20n%20Lens&fontSize=58&fontColor=FFFFFF&animation=fadeIn&fontAlignY=36&desc=Stories%20Reimagined%20%E2%80%A2%20Sarvam%20Year-End%20Hackathon%202026&descAlignY=60&descSize=18" width="100%" alt="Ink n Lens Banner" />
 
-[![Live Frontend](https://img.shields.io/badge/FRONTEND-VERCEL_LIVE-111827?style=for-the-badge&logo=vercel&logoColor=white)](https://ink-n-lens-by-sarvam-ai.vercel.app)
+[![Live Frontend](https://img.shields.io/badge/FRONTEND-VERCEL_LIVE-111827?style=for-the-badge&logo=vercel&logoColor=white)](https://ink-n-lens.vercel.app)
 [![Live Backend](https://img.shields.io/badge/BACKEND-RENDER_LIVE-10B981?style=for-the-badge&logo=render&logoColor=white)](https://ink-n-lens-by-sarvam-ai.onrender.com/health)
 [![Interactive API Docs](https://img.shields.io/badge/API_DOCS-FASTAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://ink-n-lens-by-sarvam-ai.onrender.com/docs)
 [![React + Vite](https://img.shields.io/badge/UI-REACT_+_VITE-3B82F6?style=for-the-badge&logo=react&logoColor=white)](https://github.com/krhrishabh14/INK-N-LENS)
@@ -11,7 +11,7 @@
 
 *Turn books, essays, PDFs, scanned documents, and raw notes into vivid narratives, active-recall quizzes, narrated Bulbul audio, and multilingual study packs — across **23 Indian languages** and **52 verified Bulbul voices**, with all **11 Sarvam AI tools** live.*
 
-[🚀 Live Web App](https://ink-n-lens-by-sarvam-ai.vercel.app) • [🌐 Backend Health Check](https://ink-n-lens-by-sarvam-ai.onrender.com/health) • [📖 Interactive API Docs](https://ink-n-lens-by-sarvam-ai.onrender.com/docs) • [💻 GitHub Repository](https://github.com/krhrishabh14/INK-N-LENS)
+[🚀 Live Web App](https://ink-n-lens.vercel.app) • [🌐 Backend Health Check](https://ink-n-lens-by-sarvam-ai.onrender.com/health) • [📖 Interactive API Docs](https://ink-n-lens-by-sarvam-ai.onrender.com/docs) • [💻 GitHub Repository](https://github.com/krhrishabh14/INK-N-LENS)
 
 </div>
 ---
@@ -193,7 +193,7 @@ Copy `.env.example` to `.env` in `frontend/` and set `VITE_API_BASE_URL` to `htt
 
 ## ☁️ Deployment & Environment
 
-* **Frontend (Vercel):** [ink-n-lens-by-sarvam-ai.vercel.app](https://ink-n-lens-by-sarvam-ai.vercel.app)
+* **Frontend (Vercel):** [ink-n-lens.vercel.app](https://ink-n-lens.vercel.app)
 * **Backend (Render):** [ink-n-lens-by-sarvam-ai.onrender.com](https://ink-n-lens-by-sarvam-ai.onrender.com) (`uvicorn main:app --host 0.0.0.0 --port $PORT`)
 * **Environment Variables:**
 * Backend: `SARVAM_API_KEY`, `CORS_ORIGINS` (comma-separated allowlist; avoid `*` with credentials enabled)
