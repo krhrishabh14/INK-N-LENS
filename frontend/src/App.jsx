@@ -34,6 +34,18 @@ const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const PAGE_STORAGE_KEY = "ink-n-lens-page-draft";
 const RECENT_STORAGE_KEY = "ink-n-lens-recent-stories";
 
+function uniqueRecentStories(entries) {
+  if (!Array.isArray(entries)) return [];
+  const seen = new Set();
+  return entries.filter((entry) => {
+    if (!entry || typeof entry.story !== "string") return false;
+    const key = entry.story.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 5);
+}
+
 const SAMPLES = [
   {
     label: "Lost City of Time",
@@ -206,7 +218,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
   const [speaker, setSpeaker] = useState(() => defaultVoiceFor("en-IN"));
   const [pace, setPace] = useState(1.0);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const [recent, setRecent] = useState(() => loadStorage(RECENT_STORAGE_KEY, []));
+  const [recent, setRecent] = useState(() => uniqueRecentStories(loadStorage(RECENT_STORAGE_KEY, [])));
   const task = useLatestTask();
   const narrateTask = useLatestTask();
   const handleFileSelection = (nextFile) => {
@@ -237,6 +249,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
     () => plainText(result?.story).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
     [result?.story]
   );
+  const hasLatinDropCap = /^[A-Za-z]/.test(paragraphs[0] || "");
 
   useEffect(() => {
     setSpeaker(defaultVoiceFor(resultLang));
@@ -252,7 +265,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
 
   const saveRecent = (entry) => {
     setRecent((prev) => {
-      const next = [entry, ...prev.filter((r) => r.story !== entry.story)].slice(0, 5);
+      const next = uniqueRecentStories([entry, ...prev]);
       saveStorage(RECENT_STORAGE_KEY, next);
       return next;
     });
@@ -430,9 +443,9 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
       {recent.length > 0 && !task.busy && (
         <div className="recent-bar">
           <span className="sample-label">Recent</span>
-          {recent.map((item) => (
+          {recent.map((item, index) => (
             <button
-              key={item.id}
+              key={`${item.id ?? "recent"}-${item.language ?? ""}-${index}`}
               type="button"
               className={`chip-prompt ${result?.story === item.story ? "is-current" : ""}`}
               onClick={() => {
@@ -471,7 +484,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
             <span className="model-badge">{resultLang}</span>
           </div>
 
-          <div className="story-body">
+          <div className={`story-body ${hasLatinDropCap ? "has-latin-drop-cap" : ""}`}>
             {paragraphs.map((p, idx) => (
               <p key={idx}>{p}</p>
             ))}
@@ -791,8 +804,11 @@ export default function App({ user, onSignOut }) {
 
       <header className="hero">
         <div className="brand">
-          <BrandMark size={44} />
-          <h1>Ink <em>n</em> Lens</h1>
+          <BrandMark size={48} />
+          <span className="brand-wordmark">
+            <h1>Ink <em>n</em> Lens</h1>
+            <span className="brand-kicker">Stories · Sound · Study</span>
+          </span>
         </div>
         <p className="tagline">Read any story in <RotatingWord /></p>
         <svg className="stroke" viewBox="0 0 600 24" preserveAspectRatio="none" aria-hidden="true">

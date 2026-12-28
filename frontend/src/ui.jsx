@@ -340,7 +340,7 @@ export const Run = ({ task, onClick, disabled, children, icon, busyLabel }) => (
     >
       {task.busy ? (
         <span className="run-busy-content" aria-label={busyLabel || "Working"}>
-          <span className="dots"><i /><i /><i /></span>
+          <span className="spinner" aria-hidden="true" />
           {busyLabel && <span>{busyLabel}</span>}
         </span>
       ) : (
@@ -614,7 +614,7 @@ export function Quiz({ quiz = [] }) {
 
       {quiz.map((q, i) => {
         const chosen = picked[i];
-        const isRight = chosen === q.answer;
+        const isRight = allAnswered && chosen === q.answer;
         return (
           <div className="quiz-card" key={i} style={{ "--stagger": i }}>
             <div className="quiz-q">
@@ -624,7 +624,7 @@ export function Quiz({ quiz = [] }) {
             <div className="options">
               {(q.options || []).map((o, idx) => {
                 let cls = "option-btn";
-                if (chosen !== undefined) {
+                if (allAnswered) {
                   if (o === q.answer) cls += " right";
                   else if (chosen === o) cls += " wrong";
                 }
@@ -633,7 +633,7 @@ export function Quiz({ quiz = [] }) {
                     key={`${i}-${idx}-${o}`}
                     type="button"
                     disabled={chosen !== undefined}
-                    onClick={() => setPicked({ ...picked, [i]: o })}
+                    onClick={() => setPicked((current) => ({ ...current, [i]: o }))}
                     className={cls}
                   >
                     <span className="option-key">{OPTION_KEYS[idx] || idx + 1}</span>
@@ -642,7 +642,7 @@ export function Quiz({ quiz = [] }) {
                 );
               })}
             </div>
-            {chosen !== undefined && (
+            {allAnswered && chosen !== undefined && (
               <div className={`quiz-explain ${isRight ? "ok" : "bad"}`}>
                 <Icon name={isRight ? "check" : "alert"} size={15} />
                 <span role="status" aria-live="polite">

@@ -523,12 +523,21 @@ class SarvamClient:
         "Do NOT summarize briefly—fully unfold scenes, setting, conflict, emotional texture, "
         "and a satisfying closing beat. Separate paragraphs with blank lines (\\n\\n)."
     )
+    language_rules = (
+        "For Hindi, write fluent text in Devanagari with standard spaces between every word. "
+        "Keep the story, title, tagline, takeaways, and quiz content in Devanagari; do not mix "
+        "in Latin-script words, and transliterate proper names into Devanagari."
+        if language_code == "hi-IN"
+        else ""
+    )
 
     if include_quiz:
       prompt = (
           f"Rewrite and expand the passage below into {mode_cfg['style']} in {lang_name}.\n"
-          f"{length_rules}\n"
-          f"Also create 3 multiple-choice active-recall quiz questions based on the story in {lang_name}.\n\n"
+          f"{length_rules}\n{language_rules}\n"
+          f"Also create 3 multiple-choice active-recall quiz questions based on the story in {lang_name}. "
+          "Keep questions independent: no question, answer, or explanation may reveal another "
+          "question's answer; avoid self-answering questions and use plausible distractors.\n\n"
           "Respond with ONLY valid JSON in this exact format (no Markdown code fences, no extra text):\n"
           "{\n"
           '  "story": "Paragraph 1...\\n\\nParagraph 2...\\n\\nParagraph 3...",\n'
@@ -546,7 +555,7 @@ class SarvamClient:
     else:
       prompt = (
           f"Rewrite and expand the passage below into {mode_cfg['style']} in {lang_name}.\n"
-          f"{length_rules}\n\n"
+          f"{length_rules}\n{language_rules}\n\n"
           "Respond with ONLY valid JSON in this exact format (no Markdown code fences, no extra text):\n"
           "{\n"
           '  "story": "Paragraph 1...\\n\\nParagraph 2...\\n\\nParagraph 3...",\n'
@@ -583,6 +592,13 @@ class SarvamClient:
     lang_name = LANGUAGE_NAMES.get(language_code, "English")
     mode_cfg = STORY_MODES.get(style, STORY_MODES["cinematic"])
     len_cfg = STORY_LENGTHS.get(length, STORY_LENGTHS["medium"])
+    language_rules = (
+        "For Hindi, write fluent text in Devanagari with standard spaces between every word. "
+        "Keep the story, title, tagline, takeaways, and quiz content in Devanagari; do not mix "
+        "in Latin-script words, and transliterate proper names into Devanagari."
+        if language_code == "hi-IN"
+        else ""
+    )
     synopsis = await self.fetch_book_description(book_key)
     author_line = f" by {author.strip()}" if author.strip() else ""
     focus_line = f"\nFocus especially on: {chapter_hint.strip()}" if chapter_hint.strip() else ""
@@ -595,6 +611,10 @@ class SarvamClient:
         f"Target length: approximately {len_cfg['target_words']} words "
         f"(at least {len_cfg['min_words']} words across {len_cfg['paragraphs']}).\n"
         "Rules:\n"
+        f"{language_rules}\n"
+        "Keep the 3 quiz questions independent: no question, answer, or explanation may reveal "
+        "another question's answer; avoid self-answering questions and use plausible distractors.\n"
+        "Spell chapter correctly in the title and story.\n"
         "- Write specifically to be HEARD aloud: smooth sentences, vivid sensory openings, "
         "natural dramatic pauses, and compelling storytelling momentum.\n"
         "- Capture the real spirit, characters, central arc, and key ideas of the book in original prose "
@@ -631,10 +651,12 @@ class SarvamClient:
         if isinstance(raw_takeaways, list)
         else []
     )
+    chapter_title = str(parsed.get("chapter_title") or title.strip()).strip()
+    chapter_title = re.sub(r"\bchatper\b", "chapter", chapter_title, flags=re.IGNORECASE)
     return {
         "title": title.strip(),
         "author": author.strip() or "Unknown Author",
-        "chapter_title": str(parsed.get("chapter_title") or title.strip()).strip(),
+        "chapter_title": chapter_title,
         "tagline": str(parsed.get("tagline") or "").strip(),
         "story": str(parsed.get("story") or "").strip(),
         "key_takeaways": takeaways,

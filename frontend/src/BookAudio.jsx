@@ -19,6 +19,18 @@ import {
 
 const BOOK_RECENT_KEY = "ink-n-lens-recent-books";
 
+function uniqueRecentBooks(entries) {
+  if (!Array.isArray(entries)) return [];
+  const seen = new Set();
+  return entries.filter((entry) => {
+    if (!entry || typeof entry.title !== "string" || typeof entry.story !== "string") return false;
+    const key = `${entry.title.trim().toLocaleLowerCase()}|${entry.language || ""}`.toLocaleLowerCase();
+    if (!entry.title.trim() || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 5);
+}
+
 const BOOK_QUICK_PICKS = [
   { title: "The Alchemist", author: "Paulo Coelho" },
   { title: "Malgudi Days", author: "R. K. Narayan" },
@@ -232,7 +244,7 @@ export default function BookAudio({ onSendToPage, notify }) {
   const [storyKey, setStoryKey] = useState(0);
   const [audioUrl, setAudioUrl] = useState("");
   const [step, setStep] = useState(-1);
-  const [recentBooks, setRecentBooks] = useState(() => loadStorage(BOOK_RECENT_KEY, []));
+  const [recentBooks, setRecentBooks] = useState(() => uniqueRecentBooks(loadStorage(BOOK_RECENT_KEY, [])));
 
   const searchTask = useLatestTask();
   const buildTask = useLatestTask();
@@ -278,12 +290,13 @@ export default function BookAudio({ onSendToPage, notify }) {
     () => plainText(storyData?.story).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
     [storyData?.story]
   );
+  const hasLatinDropCap = /^[A-Za-z]/.test(paragraphs[0] || "");
   const storyWords = useMemo(() => countWords(storyData?.story || ""), [storyData?.story]);
   const listenMins = Math.max(1, Math.round(storyWords / 145));
 
   const saveRecent = (entry) => {
     setRecentBooks((prev) => {
-      const next = [entry, ...prev.filter((r) => !(r.title === entry.title && r.language === entry.language))].slice(0, 5);
+      const next = uniqueRecentBooks([entry, ...prev]);
       saveStorage(BOOK_RECENT_KEY, next);
       return next;
     });
@@ -498,7 +511,7 @@ export default function BookAudio({ onSendToPage, notify }) {
           aria-label="Search"
           aria-busy={searchTask.busy}
         >
-          {searchTask.busy ? <span className="dots"><i /><i /><i /></span> : <span>Search</span>}
+          {searchTask.busy ? <span className="spinner" aria-hidden="true" /> : <span>Search</span>}
         </button>
       </form>
 
@@ -653,9 +666,9 @@ export default function BookAudio({ onSendToPage, notify }) {
       {recentBooks.length > 0 && !buildTask.busy && (
         <div className="recent-bar">
           <span className="sample-label">Recent</span>
-          {recentBooks.map((item) => (
+          {recentBooks.map((item, index) => (
             <button
-              key={item.id}
+              key={`${item.id ?? "recent"}-${item.language ?? ""}-${index}`}
               type="button"
               className={`chip-prompt ${storyData?.title === item.title && storyData?.story === item.story ? "is-current" : ""}`}
               onClick={() => {
@@ -755,7 +768,7 @@ export default function BookAudio({ onSendToPage, notify }) {
             )}
           </div>
 
-          <div className="story-body">
+          <div className={`story-body ${hasLatinDropCap ? "has-latin-drop-cap" : ""}`}>
             {paragraphs.map((p, idx) => (
               <p key={idx}>{p}</p>
             ))}

@@ -419,7 +419,7 @@ function Translate({ page, setPage, notify }) {
             setOut((await send("/sarvam/translate")).text);
           })}
         >
-          {a.busy ? <span className="dots"><i /><i /><i /></span> : <><Icon name="globe" size={16} /><span>Translate</span></>}
+          {a.busy ? <span className="spinner" aria-hidden="true" /> : <><Icon name="globe" size={16} /><span>Translate</span></>}
         </button>
 
         <button
@@ -431,7 +431,7 @@ function Translate({ page, setPage, notify }) {
             setOut((await send("/sarvam/transliterate")).text);
           })}
         >
-          {b.busy ? "Working…" : "Transliterate (1k chars)"}
+          {b.busy ? <><span className="spinner" aria-hidden="true" />Working…</> : "Transliterate (1k chars)"}
         </button>
 
         <button
@@ -445,7 +445,7 @@ function Translate({ page, setPage, notify }) {
             if (ALL_INDIAN_LANGS.some(([code]) => code === d.language)) setSource(d.language);
           })}
         >
-          {c.busy ? "Detecting…" : "Detect language"}
+          {c.busy ? <><span className="spinner" aria-hidden="true" />Detecting…</> : "Detect language"}
         </button>
       </div>
 
@@ -728,13 +728,37 @@ function Cowork({ page, notify }) {
   const [goal, setGoal] = useState(COWORK_TEMPLATES[0]);
   const [loading, setLoading] = useState(false);
   const [resultText, setResultText] = useState("");
+  const requestRef = useRef(null);
+  const currentRequestRef = useRef({ goal, page });
+  currentRequestRef.current = { goal, page };
   const brief = `Task: ${goal}\n\nSource passage:\n${page}`;
-  useEffect(() => setResultText(""), [goal, page]);
+
+  useEffect(() => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setLoading(false);
+    setResultText("");
+  }, [goal, page]);
+
+  useEffect(() => () => requestRef.current?.abort(), []);
 
   async function runCowork() {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    const request = { goal, page };
+    requestRef.current = controller;
     setLoading(true);
     try {
-      const data = await api("/api/cowork/run", { goal, context: page.slice(0, 12000) });
+      const data = await api("/api/cowork/run", {
+        goal: request.goal,
+        context: request.page.slice(0, 12000),
+      }, { signal: controller.signal });
+      if (
+        controller.signal.aborted
+        || requestRef.current !== controller
+        || currentRequestRef.current.goal !== request.goal
+        || currentRequestRef.current.page !== request.page
+      ) return;
       let formatted = data.cowork_raw;
       try {
         const parsed = JSON.parse(data.cowork_raw);
@@ -749,9 +773,14 @@ function Cowork({ page, notify }) {
       setResultText(formatted);
       notify?.("Cowork plan generated via Sarvam-105B");
     } catch (err) {
-      notify?.(`Cowork error: ${err.message}`);
+      if (!controller.signal.aborted && requestRef.current === controller) {
+        notify?.(`Cowork error: ${err.message}`);
+      }
     } finally {
-      setLoading(false);
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setLoading(false);
+      }
     }
   }
 
@@ -776,7 +805,7 @@ function Cowork({ page, notify }) {
       <Area label="Goal for the agent" rows={2} value={goal} onChange={setGoal} />
       <div className="wide row">
         <button type="button" className="btn-secondary" onClick={runCowork} disabled={loading}>
-          {loading ? "Running Cowork..." : "Run with Sarvam API"}
+          {loading ? <><span className="spinner" aria-hidden="true" />Running Cowork...</> : "Run with Sarvam API"}
         </button>
       </div>
       <Output text={resultText || brief} notify={notify} filename="cowork-output.txt" />

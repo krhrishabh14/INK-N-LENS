@@ -15,11 +15,12 @@ const base = (props = {}) => ({
 
 export const BrandMark = ({ size = 40 }) => (
   <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true" className="brand-svg">
-    <circle cx="21" cy="21" r="13" className="lens-fill" />
-    <circle cx="21" cy="21" r="13" stroke="currentColor" strokeWidth="3.5" />
-    <path d="M16.5 16.5a6.5 6.5 0 0 1 6-2" stroke="white" strokeWidth="2.2" strokeLinecap="round" opacity="0.85" />
-    <path d="M31 31l10 10" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" />
-    <path d="M19 26c1.5-2.5 2-5.5 2-8 2.5 0 5.5.5 8 2-2.5 1.5-5.5 2-8 2 0 1.5-.5 3-2 4Z" fill="currentColor" opacity="0.22" />
+    <circle cx="19" cy="19" r="13.5" className="lens-fill" />
+    <circle cx="19" cy="19" r="13.5" stroke="currentColor" strokeWidth="2" />
+    <path d="M29 29l11 11" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    <path d="M16 29 23.5 8l8 17-15.5 4Z" fill="var(--warm)" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+    <path d="m23.5 9-.5 13m.5-13 4.1 9.2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    <circle cx="23" cy="24" r="1.15" fill="currentColor" />
   </svg>
 );
 

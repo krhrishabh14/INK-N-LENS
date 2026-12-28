@@ -52,7 +52,10 @@ export default function AuthGate({ children }) {
       <div className="auth-card">
         <div className="auth-brand">
           <BrandMark />
-          <h1>Ink n Lens</h1>
+          <span className="brand-wordmark">
+            <h1>Ink <em>n</em> Lens</h1>
+            <span className="brand-kicker">Stories · Sound · Study</span>
+          </span>
         </div>
         {state.status === "loading" && <p className="auth-note">Connecting… a sleeping server can take a minute.</p>}
         {state.status === "error" && (
