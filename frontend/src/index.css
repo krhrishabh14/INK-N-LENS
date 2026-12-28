@@ -587,3 +587,10 @@ body {
   @keyframes scroll-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 }
 @media (max-width: 520px) { .scene-3d { height: 160px; } }
+
+/* Keep the canvas out of layout sizing, or its pixel width can stretch the sign-in card's column. */
+.scene-3d { position: relative; min-width: 0; }
+.scene-3d canvas { position: absolute; inset: 0; }
+.auth-card { grid-template-columns: minmax(0, 1fr); }
+/* Stops the browser painting a white box behind Google's button in dark mode. */
+.auth-google iframe { color-scheme: light; }
