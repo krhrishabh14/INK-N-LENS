@@ -4,23 +4,57 @@ export const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://ink-n-len
 
 // Story generation (with its retry) and long narrations can outlast the default.
 const SLOW_PATHS = ["/process", "/books/story", "/narrate"];
+const METERED_PATHS = new Set(["/process", "/books/story", "/narrate"]);
 
 const TOKEN_KEY = "ink-n-lens-token";
 export const getToken = () => loadStorage(TOKEN_KEY, "");
 export const setToken = (token) => saveStorage(TOKEN_KEY, token);
 
-export async function api(path, body, { timeoutMs = SLOW_PATHS.includes(path) ? 300000 : 120000, signal } = {}) {
+function makeIdempotencyKey() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `idem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function parseBillingDetail(detail) {
+  if (!detail || typeof detail !== "object") return null;
+  if (detail.code !== "INSUFFICIENT_CREDITS") return null;
+  return {
+    code: detail.code,
+    requiredCredits: Number(detail.required_credits ?? 0),
+    balance: Number(detail.balance ?? 0),
+    currency: detail.currency || "INR",
+    packs: detail.packs || null,
+  };
+}
+
+export async function api(
+  path,
+  body,
+  {
+    timeoutMs = SLOW_PATHS.includes(path) ? 300000 : 120000,
+    signal,
+    idempotencyKey,
+  } = {}
+) {
   const isForm = body instanceof FormData;
   const ctrl = new AbortController();
   const abortFromSignal = () => ctrl.abort();
   if (signal?.aborted) ctrl.abort();
   else signal?.addEventListener("abort", abortFromSignal, { once: true });
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+
   let res;
   let responseText;
   const headers = body === undefined || isForm ? {} : { "Content-Type": "application/json" };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+
+  if (body !== undefined && METERED_PATHS.has(path)) {
+    headers["Idempotency-Key"] = idempotencyKey || makeIdempotencyKey();
+  }
+
   try {
     res = await fetch(API_BASE + path, {
       method: body === undefined ? "GET" : "POST",
@@ -31,47 +65,77 @@ export async function api(path, body, { timeoutMs = SLOW_PATHS.includes(path) ? 
     responseText = await res.text();
   } catch (err) {
     if (ctrl.signal.aborted) {
-      throw new Error(signal?.aborted
-        ? "The request was cancelled."
-        : "The request timed out. The model may be busy — please try again.");
+      throw new Error(
+        signal?.aborted
+          ? "The request was cancelled."
+          : "The request timed out. The model may be busy — please try again."
+      );
     }
     throw new Error("Cannot reach the backend API. Check that the server is running and try again.");
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", abortFromSignal);
   }
+
   if (!responseText.trim()) {
-    throw new Error(res.ok
-      ? "The backend returned an empty response."
-      : `Request failed (${res.status}): the backend returned an empty response.`);
+    throw new Error(
+      res.ok
+        ? "The backend returned an empty response."
+        : `Request failed (${res.status}): the backend returned an empty response.`
+    );
   }
+
   let data;
   try {
     data = JSON.parse(responseText);
   } catch {
-    throw new Error(res.ok
-      ? "The backend returned invalid JSON."
-      : `Request failed (${res.status}): the backend returned invalid JSON.`);
+    throw new Error(
+      res.ok
+        ? "The backend returned invalid JSON."
+        : `Request failed (${res.status}): the backend returned invalid JSON.`
+    );
   }
+
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new Error("The backend returned an invalid response format (expected a JSON object).");
   }
+
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith("/auth/")) {
       setToken("");
       window.dispatchEvent(new Event("signed-out"));
     }
-    const detail = typeof data.detail === "string"
-      ? data.detail
-      : data.detail ? JSON.stringify(data.detail) : "";
-    const error = new Error(res.status === 404 && detail === "Not Found"
-      ? "Route not found on the backend. Redeploy the updated backend, or set VITE_API_BASE_URL."
-      : detail || `Request failed (${res.status})`);
+
+    const billing = res.status === 402 ? parseBillingDetail(data.detail) : null;
+    if (billing) {
+      window.dispatchEvent(new CustomEvent("insufficient-credits", { detail: { path, ...billing } }));
+    }
+
+    const detail =
+      typeof data.detail === "string"
+        ? data.detail
+        : billing
+        ? `Insufficient credits (${billing.balance}/${billing.requiredCredits} required).`
+        : data.detail
+        ? JSON.stringify(data.detail)
+        : "";
+
+    const error = new Error(
+      res.status === 404 && detail === "Not Found"
+        ? "Route not found on the backend. Redeploy the updated backend, or set VITE_API_BASE_URL."
+        : detail || `Request failed (${res.status})`
+    );
     error.status = res.status;
+    if (billing) error.billing = billing;
     throw error;
   }
+
   return data;
 }
+
+export const fetchWallet = ({ signal } = {}) => api("/billing/wallet", undefined, { signal });
+export const createRazorpayOrder = (packId, { signal } = {}) =>
+  api("/billing/razorpay/order", { pack_id: packId }, { signal });
 
 export async function checkHealth({ signal } = {}) {
   const ctrl = new AbortController();
@@ -142,10 +206,17 @@ export async function toWav(blob) {
   const pcm = (await off.startRendering()).getChannelData(0);
   const view = new DataView(new ArrayBuffer(44 + pcm.length * 2));
   const str = (o, s) => [...s].forEach((c, i) => view.setUint8(o + i, c.charCodeAt(0)));
-  str(0, "RIFF"); view.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVEfmt ");
-  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-  view.setUint32(24, 16000, true); view.setUint32(28, 32000, true);
-  view.setUint16(32, 2, true); view.setUint16(34, 16, true); str(36, "data");
+  str(0, "RIFF");
+  view.setUint32(4, 36 + pcm.length * 2, true);
+  str(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true);
+  view.setUint32(28, 32000, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  str(36, "data");
   view.setUint32(40, pcm.length * 2, true);
   pcm.forEach((s, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 0x7fff, true));
   return new File([view], "recording.wav", { type: "audio/wav" });
