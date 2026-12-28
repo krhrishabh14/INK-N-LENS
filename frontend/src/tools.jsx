@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, form, poll } from "./api.js";
 import { Icon } from "./icons.jsx";
 import {
@@ -729,17 +729,12 @@ function Cowork({ page, notify }) {
   const [loading, setLoading] = useState(false);
   const [resultText, setResultText] = useState("");
   const brief = `Task: ${goal}\n\nSource passage:\n${page}`;
+  useEffect(() => setResultText(""), [goal, page]);
 
   async function runCowork() {
     setLoading(true);
     try {
-      const res = await fetch("https://ink-n-lens-by-sarvam-ai.onrender.com/api/cowork/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ goal, context: page }),
-      });
-      if (!res.ok) throw new Error(await res.text());
-      const data = await res.json();
+      const data = await api("/api/cowork/run", { goal, context: page.slice(0, 12000) });
       let formatted = data.cowork_raw;
       try {
         const parsed = JSON.parse(data.cowork_raw);

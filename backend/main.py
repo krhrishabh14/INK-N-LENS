@@ -20,9 +20,13 @@ from sarvamai.core.api_error import ApiError
 try:
     from backend.sarvam_adapters import MAX_UPLOAD, _format_api_error, router as sarvam_router
     from backend.sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, STORY_LENGTHS, STORY_MODES, SarvamClient
+    from backend import auth
+    from backend.routers import cowork, voice_agent
 except ModuleNotFoundError:
     from sarvam_adapters import MAX_UPLOAD, _format_api_error, router as sarvam_router
     from sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, STORY_LENGTHS, STORY_MODES, SarvamClient
+    import auth
+    from routers import cowork, voice_agent
 
 BASE_DIR = Path(__file__).resolve().parent
 AUDIO_DIR = BASE_DIR / "generated_audio"
@@ -83,6 +87,7 @@ DEFAULT_ORIGINS = [
     "http://127.0.0.1:5174",
     "http://localhost:5175",
     "http://127.0.0.1:5175",
+    "https://ink-n-lens-by-sarvam-ai.vercel.app",
 ]
 extra_origins = [
     origin.strip()
@@ -91,6 +96,7 @@ extra_origins = [
 ]
 allow_origins = list(dict.fromkeys(DEFAULT_ORIGINS + extra_origins))
 
+app.middleware("http")(auth.require_auth)
 app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
@@ -426,7 +432,6 @@ async def get_audio(filename: str) -> FileResponse:
 
 
 app.include_router(sarvam_router)
-from routers import voice_agent, cowork
-
+app.include_router(auth.router)
 app.include_router(voice_agent.router)
 app.include_router(cowork.router)

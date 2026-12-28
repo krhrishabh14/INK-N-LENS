@@ -5,6 +5,10 @@ export const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://ink-n-len
 // Story generation (with its retry) and long narrations can outlast the default.
 const SLOW_PATHS = ["/process", "/books/story", "/narrate"];
 
+const TOKEN_KEY = "ink-n-lens-token";
+export const getToken = () => loadStorage(TOKEN_KEY, "");
+export const setToken = (token) => saveStorage(TOKEN_KEY, token);
+
 export async function api(path, body, { timeoutMs = SLOW_PATHS.includes(path) ? 300000 : 120000, signal } = {}) {
   const isForm = body instanceof FormData;
   const ctrl = new AbortController();
@@ -14,10 +18,13 @@ export async function api(path, body, { timeoutMs = SLOW_PATHS.includes(path) ? 
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let res;
   let responseText;
+  const headers = body === undefined || isForm ? {} : { "Content-Type": "application/json" };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
   try {
     res = await fetch(API_BASE + path, {
       method: body === undefined ? "GET" : "POST",
-      headers: body === undefined || isForm ? undefined : { "Content-Type": "application/json" },
+      headers,
       body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -50,12 +57,18 @@ export async function api(path, body, { timeoutMs = SLOW_PATHS.includes(path) ? 
     throw new Error("The backend returned an invalid response format (expected a JSON object).");
   }
   if (!res.ok) {
+    if (res.status === 401 && !path.startsWith("/auth/")) {
+      setToken("");
+      window.dispatchEvent(new Event("signed-out"));
+    }
     const detail = typeof data.detail === "string"
       ? data.detail
       : data.detail ? JSON.stringify(data.detail) : "";
-    throw new Error(res.status === 404 && detail === "Not Found"
+    const error = new Error(res.status === 404 && detail === "Not Found"
       ? "Route not found on the backend. Redeploy the updated backend, or set VITE_API_BASE_URL."
       : detail || `Request failed (${res.status})`);
+    error.status = res.status;
+    throw error;
   }
   return data;
 }

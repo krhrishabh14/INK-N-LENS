@@ -593,7 +593,7 @@ function RotatingWord() {
   );
 }
 
-export default function App() {
+export default function App({ user, onSignOut }) {
   const [page, setPage] = useState(() => {
     const saved = loadStorage(PAGE_STORAGE_KEY, "");
     return typeof saved === "string" && saved.length > 0 ? saved : SAMPLES[0].text;
@@ -762,6 +762,11 @@ export default function App() {
           </span>
         </div>
         <div className="topbar-right">
+          {user && (
+            <button type="button" className="text-btn" onClick={onSignOut} title={user.email || user.phone}>
+              Sign out
+            </button>
+          )}
           <button
             type="button"
             className={`status-pill ${health.state}`}

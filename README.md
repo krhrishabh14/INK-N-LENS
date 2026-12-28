@@ -223,3 +223,17 @@ Invoke-WebRequest -Uri "$BASE$($narrate.audio_url)" -OutFile (Join-Path $env:TEM
 Built by **Hrishabh Kumar** ([@krhrishabh14](https://github.com/krhrishabh14)) • Team **QUAD ENGINEERS**
 
 *Sarvam Year-End Hackathon (Dec 25–30, 2026)*
+
+## Sign-in
+
+Email or phone number with a password, plus Google. All API routes except `/health`, `/auth/*` and `/audio/*` need a signed-in user.
+
+Set these on the backend host:
+
+| Variable | Purpose |
+| --- | --- |
+| `AUTH_SECRET` | Long random string that signs sessions |
+| `DATABASE_URL` | Postgres URL. Without it, accounts are stored in SQLite and are lost when a free host redeploys |
+| `GOOGLE_CLIENT_ID` | OAuth web client ID; add your site under "Authorized JavaScript origins" |
+
+Phone numbers and email addresses are not verified (no OTP or email link), and there is no password reset.
