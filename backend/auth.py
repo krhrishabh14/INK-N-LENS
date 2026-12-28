@@ -30,7 +30,15 @@ WINDOW = 15 * 60
 MAX_FAILED_LOGINS = 5
 MAX_SIGNUPS_PER_IP = 20
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-PUBLIC_PATHS = {"/", "/health", "/docs", "/redoc", "/openapi.json", "/favicon.ico"}
+PUBLIC_PATHS = {
+    "/",
+    "/health",
+    "/docs",
+    "/redoc",
+    "/openapi.json",
+    "/favicon.ico",
+    "/billing/razorpay/webhook",
+}
 
 _secret = os.getenv("AUTH_SECRET", "").strip().encode()
 if not _secret:
