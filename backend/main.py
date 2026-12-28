@@ -91,22 +91,15 @@ DEFAULT_ORIGINS = [
     "https://ink-n-lens.vercel.app",
 ]
 extra_origins = [
-    origin.strip()
+    origin.strip().rstrip("/")
     for origin in os.getenv("CORS_ORIGINS", "").split(",")
     if origin.strip()
 ]
 allow_origins = list(dict.fromkeys(DEFAULT_ORIGINS + extra_origins))
 
+# Register inner middlewares FIRST (Starlette executes middleware in LIFO order)
 app.middleware("http")(auth.require_auth)
 app.add_middleware(GZipMiddleware, minimum_size=500)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allow_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-Process-Time-Ms"],
-)
 
 
 @app.middleware("http")
@@ -116,6 +109,18 @@ async def add_timing_header(request: Request, call_next):
     elapsed_ms = (time.perf_counter() - started) * 1000.0
     response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.1f}"
     return response
+
+
+# Register CORSMiddleware LAST so it is the outermost layer and handles OPTIONS
+# preflights and attaches CORS headers even on 401/403/500 responses.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allow_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-Process-Time-Ms"],
+)
 
 
 def _sanitize_audio_filename(requested: Optional[str]) -> str:
@@ -304,7 +309,6 @@ async def search_books(q: str, limit: int = 6) -> dict[str, Any]:
     if len(query) < 2:
         raise HTTPException(status_code=400, detail="Enter at least 2 characters to search for a book.")
     try:
-        # Use SarvamClient's pooled HTTP client when available, otherwise an ad-hoc client
         if _sarvam_instance is not None:
             results = await _sarvam_instance.fetch_book_results(query, limit=limit)
         else:
@@ -345,7 +349,7 @@ async def search_books(q: str, limit: int = 6) -> dict[str, Any]:
                         "source": "openlibrary",
                     })
         return {"status": "ok", "query": query, "results": results, "notice": None}
-    except (httpx.HTTPError, ValueError):  # ValueError: non-JSON catalog response
+    except (httpx.HTTPError, ValueError):
         return {
             "status": "ok",
             "query": query,
