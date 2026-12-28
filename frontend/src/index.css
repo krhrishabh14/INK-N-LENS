@@ -565,3 +565,25 @@ footer .sep { color: var(--line-strong); }
 .auth-note { margin: 0; text-align: center; color: var(--mute); }
 .auth-error { margin: 0; color: var(--err); font-size: .85rem; }
 .auth-google { display: flex; justify-content: center; min-height: 40px; }
+
+/* 3D header art and background depth */
+.scene-3d { width: 100%; height: 220px; pointer-events: none; }
+.scene-3d canvas { display: block; animation: scene-in 700ms var(--ease); }
+@keyframes scene-in { from { opacity: 0; } }
+.auth-card .scene-3d { height: 130px; }
+body {
+  background-image:
+    radial-gradient(ellipse 60% 420px at 75% 0, color-mix(in srgb, var(--brand-accent) 13%, transparent), transparent),
+    radial-gradient(ellipse 50% 380px at 15% 0, color-mix(in srgb, var(--warm) 12%, transparent), transparent);
+  background-repeat: no-repeat;
+}
+.sheet { transition: box-shadow 260ms var(--ease), border-color 260ms var(--ease); }
+.sheet:hover { box-shadow: var(--shadow-lg); }
+@supports (animation-timeline: scroll()) {
+  .app-shell::before {
+    content: ""; position: fixed; inset: 0 0 auto; height: 3px; z-index: 50; background: var(--brand-accent);
+    transform-origin: left; animation: scroll-progress linear; animation-timeline: scroll(root);
+  }
+  @keyframes scroll-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+}
+@media (max-width: 520px) { .scene-3d { height: 160px; } }

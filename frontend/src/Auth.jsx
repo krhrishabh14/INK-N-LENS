@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, getToken, setToken } from "./api.js";
 import { BrandMark } from "./icons.jsx";
+import Scene3D from "./Scene3D.jsx";
+
+// Google does not allow its sign-in inside an embedded web view, so the Android app offers password login only.
+const IN_ANDROID_APP = navigator.userAgent.includes("InkNLensAndroid");
 
 /** Shows the sign-in page until there is a valid session. The backend enforces it too. */
 export default function AuthGate({ children }) {
@@ -50,6 +54,7 @@ export default function AuthGate({ children }) {
   return (
     <main className="auth-page">
       <div className="auth-card">
+        <Scene3D />
         <div className="auth-brand">
           <BrandMark />
           <span className="brand-wordmark">
@@ -122,7 +127,7 @@ function AuthForm({ googleId, onSignIn }) {
           {busy ? "Please wait…" : signup ? "Create account" : "Log in"}
         </button>
       </form>
-      {googleId && <GoogleButton clientId={googleId} onSignIn={onSignIn} onError={setError} />}
+      {googleId && !IN_ANDROID_APP && <GoogleButton clientId={googleId} onSignIn={onSignIn} onError={setError} />}
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Scene3D from "./Scene3D.jsx";
 import {
   API_BASE,
   api,
@@ -803,6 +804,7 @@ export default function App({ user, onSignOut }) {
       </div>
 
       <header className="hero">
+        <Scene3D />
         <div className="brand">
           <BrandMark size={48} />
           <span className="brand-wordmark">
