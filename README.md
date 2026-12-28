@@ -237,3 +237,11 @@ Set these on the backend host:
 | `GOOGLE_CLIENT_ID` | OAuth web client ID; add your site under "Authorized JavaScript origins" |
 
 Phone numbers and email addresses are not verified (no OTP or email link), and there is no password reset.
+
+---
+
+## 📱 Android App
+
+`android/` holds a Kotlin app that opens the live web app and adds file upload, microphone recording and saving to Downloads. It needs Android 10 or newer and an internet connection. Google sign-in is hidden in the app, so use email or phone with a password.
+
+**Get the APK:** open the **Actions** tab → **Android APK** → the latest successful run → download `ink-n-lens-apk` (you need to be signed in to GitHub).
