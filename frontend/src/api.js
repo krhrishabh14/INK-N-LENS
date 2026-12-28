@@ -195,3 +195,13 @@ export async function copyToClipboard(text) {
   ta.remove();
   return ok;
 }
+
+/** Removes the Markdown marks models add, so **bold** and # headings read as plain text. */
+export const plainText = (text) =>
+  String(text || "")
+    .replace(/^[ \t]*```.*$\n?/gm, "")
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "")
+    .replace(/^([ \t]*)[*+-][ \t]+/gm, "$1• ")
+    .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "$1")
+    .replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![*\w])/g, "$1$2")
+    .replace(/`([^`\n]+)`/g, "$1");

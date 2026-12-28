@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { API_BASE, api, countWords, downloadText, loadStorage, saveStorage } from "./api.js";
+import { API_BASE, api, countWords, downloadText, loadStorage, saveStorage, plainText } from "./api.js";
 import { Icon } from "./icons.jsx";
 import {
   CopyButton,
@@ -275,7 +275,7 @@ export default function BookAudio({ onSendToPage, notify }) {
   currentOptionsRef.current = { query, language, length, style, speaker, pace, chapterHint };
 
   const paragraphs = useMemo(
-    () => (storyData?.story || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
+    () => plainText(storyData?.story).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
     [storyData?.story]
   );
   const storyWords = useMemo(() => countWords(storyData?.story || ""), [storyData?.story]);

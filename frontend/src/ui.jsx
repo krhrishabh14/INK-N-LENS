@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { copyToClipboard, countWords, downloadText, formatBytes, formatTime, toWav } from "./api.js";
+import { copyToClipboard, countWords, downloadText, formatBytes, formatTime, plainText, toWav } from "./api.js";
 import { Icon } from "./icons.jsx";
 
 export const STORY_MODES = [
@@ -374,6 +374,8 @@ export function CopyButton({ text, label = "Copy", notify }) {
 
 export const Output = ({ text, onUse, notify, filename = "ink-n-lens-output.txt" }) => {
   if (!text) return null;
+  // Parsed documents are saved as Markdown, so leave those as they are.
+  if (!filename.endsWith(".md")) text = plainText(text);
   const words = countWords(text);
   return (
     <div className="output wide">

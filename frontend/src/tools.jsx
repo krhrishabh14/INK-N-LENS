@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, form, poll } from "./api.js";
+import { api, form, poll, plainText } from "./api.js";
 import { Icon } from "./icons.jsx";
 import {
   ALL_INDIAN_LANGS,
@@ -100,7 +100,7 @@ function Sarvam105B({ page, setPage, notify }) {
           <div className="chat-box">
             {msgs.map((m, i) => (
               <div key={i} className={`chat-msg ${m.role}`}>
-                <div className="chat-bubble">{m.content}</div>
+                <div className="chat-bubble">{m.role === "assistant" ? plainText(m.content) : m.content}</div>
                 {m.role === "assistant" && (
                   <div className="chat-msg-actions">
                     <CopyButton text={m.content} notify={notify} />
@@ -555,7 +555,7 @@ function VoiceAgent({ page }) {
           <div className="chat-box">
             {turns.map((m, i) => (
               <div key={i} className={`chat-msg ${m.role}`}>
-                <div className="chat-bubble">{m.content}</div>
+                <div className="chat-bubble">{m.role === "assistant" ? plainText(m.content) : m.content}</div>
               </div>
             ))}
           </div>

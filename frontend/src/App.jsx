@@ -7,8 +7,7 @@ import {
   downloadText,
   form,
   loadStorage,
-  saveStorage,
-} from "./api.js";
+  saveStorage, plainText } from "./api.js";
 import BookAudio from "./BookAudio.jsx";
 import { BrandMark, Icon } from "./icons.jsx";
 import { TOOL_CATEGORIES, TOOLS } from "./tools.jsx";
@@ -235,7 +234,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify }) {
 
   const voiceDrawerOpen = voiceOpen && hasVoiceSupport(resultLang);
   const paragraphs = useMemo(
-    () => (result?.story || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
+    () => plainText(result?.story).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
     [result?.story]
   );
 
