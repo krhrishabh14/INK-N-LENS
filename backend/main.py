@@ -88,6 +88,7 @@ DEFAULT_ORIGINS = [
     "http://localhost:5175",
     "http://127.0.0.1:5175",
     "https://ink-n-lens-by-sarvam-ai.vercel.app",
+    "https://ink-n-lens.vercel.app",
 ]
 extra_origins = [
     origin.strip()
