@@ -1,0 +1,103 @@
+import { useEffect, useRef, useState } from "react";
+import { BrandMark, Icon } from "./icons.jsx";
+import { TOOL_CATEGORIES, TOOLS } from "./tools.jsx";
+
+export const PanelIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <rect x="3" y="4" width="18" height="16" rx="3" />
+    <path d="M9 4v16" />
+  </svg>
+);
+
+/** The left-hand list: the story desk first, then the tools in collapsible groups. */
+export function Sidebar({ open, active, onSelect, onClose }) {
+  const [folded, setFolded] = useState({});
+  const item = (id, name, icon, color, title) => (
+    <button
+      key={id}
+      type="button"
+      className={active === id ? "side-item on" : "side-item"}
+      aria-current={active === id ? "page" : undefined}
+      style={color ? { "--c": color } : undefined}
+      title={title}
+      onClick={() => onSelect(id)}
+    >
+      <Icon name={icon} size={16} />
+      <span>{name}</span>
+    </button>
+  );
+
+  return (
+    <aside id="sidebar" className={open ? "sidebar open" : "sidebar"} aria-label="Tools">
+      <div className="side-head">
+        <BrandMark size={28} />
+        <strong>Ink <em>n</em> Lens</strong>
+        <button type="button" className="side-close" onClick={onClose} aria-label="Hide sidebar" title="Hide sidebar">
+          <PanelIcon />
+        </button>
+      </div>
+      <nav className="side-scroll">
+        {item("home", "Story desk", "book", null, "Write, upload or search, then generate a story")}
+        {TOOL_CATEGORIES.filter(([cat]) => cat !== "all").map(([cat, label]) => (
+          <div className="side-group" key={cat}>
+            <button
+              type="button"
+              className="side-label"
+              aria-expanded={!folded[cat]}
+              onClick={() => setFolded((f) => ({ ...f, [cat]: !f[cat] }))}
+            >
+              <span>{label}</span>
+              <span className="side-caret" aria-hidden="true">›</span>
+            </button>
+            {!folded[cat] && TOOLS.filter((t) => t[6] === cat).map(([id, name, blurb, icon, color]) =>
+              item(id, name, icon, color, blurb))}
+          </div>
+        ))}
+      </nav>
+    </aside>
+  );
+}
+
+/** Round button at the top right that opens account and display options. */
+export function ProfileMenu({ user, onSignOut, theme, onToggleTheme, docsUrl }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef(null);
+  const name = user?.name || "Guest";
+  const contact = user?.email || user?.phone || "";
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e) => {
+      if (e.type === "keydown" ? e.key === "Escape" : !wrap.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+
+  return (
+    <div className="profile" ref={wrap}>
+      <button type="button" className="avatar" aria-expanded={open} aria-label="Account menu" onClick={() => setOpen(!open)}>
+        {Array.from(name.trim())[0]?.toUpperCase()}
+      </button>
+      {open && (
+        <div className="profile-menu">
+          <div className="profile-who">
+            <strong>{name}</strong>
+            {contact && <span>{contact}</span>}
+          </div>
+          <button type="button" onClick={onToggleTheme}>
+            <Icon name={theme === "dark" ? "sun" : "moon"} size={15} />
+            <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
+          </button>
+          <a href="/privacy.html">Privacy policy</a>
+          <a href={docsUrl} target="_blank" rel="noreferrer">API docs ↗</a>
+          {user && <button type="button" className="profile-out" onClick={onSignOut}>Sign out</button>}
+        </div>
+      )}
+    </div>
+  );
+}

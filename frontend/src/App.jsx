@@ -10,8 +10,9 @@ import {
   loadStorage,
   saveStorage, plainText } from "./api.js";
 import BookAudio from "./BookAudio.jsx";
-import { BrandMark, Icon } from "./icons.jsx";
-import { TOOL_CATEGORIES, TOOLS } from "./tools.jsx";
+import { Icon } from "./icons.jsx";
+import { TOOLS } from "./tools.jsx";
+import { PanelIcon, ProfileMenu, Sidebar } from "./Shell.jsx";
 import {
   CopyButton,
   defaultVoiceFor,
@@ -612,14 +613,12 @@ export default function App({ user, onSignOut }) {
     return typeof saved === "string" && saved.length > 0 ? saved : SAMPLES[0].text;
   });
   const [history, setHistory] = useState([]);
-  const [active, setActive] = useState("105b");
+  const [view, setView] = useState("home");
+  const [sideOpen, setSideOpen] = useState(() => window.innerWidth > 960 && loadStorage("ink-n-lens-sidebar", true));
   const [deskTab, setDeskTab] = useState("page");
-  const [direction, setDirection] = useState("right");
-  const [category, setCategory] = useState("all");
   const [toast, setToast] = useState("");
   const toastTimer = useRef(null);
   const themeFadeTimer = useRef(null);
-  const stageRef = useRef(null);
   const healthController = useRef(null);
 
   const [theme, setTheme] = useState(() =>
@@ -627,8 +626,6 @@ export default function App({ user, onSignOut }) {
   );
   const [health, setHealth] = useState({ state: "checking", latencyMs: null, info: null });
 
-  const activeTool = TOOLS.find(([id]) => id === active) || TOOLS[0];
-  const accent = activeTool[4];
 
   // Debounced draft persistence
   useEffect(() => {
@@ -719,41 +716,18 @@ export default function App({ user, onSignOut }) {
 
   useEffect(() => { probe(); }, [probe]);
 
-  const selectTool = useCallback((nextId) => {
-    if (nextId === active) return;
-    const prevIdx = TOOLS.findIndex((t) => t[0] === active);
-    const nextIdx = TOOLS.findIndex((t) => t[0] === nextId);
-    setDirection(nextIdx >= prevIdx ? "right" : "left");
-    setActive(nextId);
-    if (typeof window !== "undefined" && window.innerWidth <= 960) {
-      requestAnimationFrame(() => {
-        stageRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      });
-    }
-  }, [active]);
+  const selectView = useCallback((nextId) => {
+    setView(nextId);
+    if (window.innerWidth <= 960) setSideOpen(false);
+    window.scrollTo({ top: 0 });
+  }, []);
 
-  const visibleTools = useMemo(
-    () => (category === "all" ? TOOLS : TOOLS.filter((t) => t[6] === category)),
-    [category]
-  );
-
-  const categoryItems = useMemo(
-    () =>
-      TOOL_CATEGORIES.map(([id, label]) => [
-        id,
-        label,
-        id === "all" ? TOOLS.length : TOOLS.filter((t) => t[6] === id).length,
-      ]),
-    []
-  );
-
-  const handleCategory = (cat) => {
-    setCategory(cat);
-    if (cat !== "all" && !TOOLS.some((t) => t[0] === active && t[6] === cat)) {
-      const first = TOOLS.find((t) => t[6] === cat);
-      if (first) selectTool(first[0]);
-    }
+  const toggleSide = () => {
+    setSideOpen(!sideOpen);
+    if (window.innerWidth > 960) saveStorage("ink-n-lens-sidebar", !sideOpen);
   };
+
+  const activeName = TOOLS.find(([id]) => id === view)?.[1] || "Story desk";
 
   const statusLabel =
     health.state === "ok"
@@ -767,62 +741,38 @@ export default function App({ user, onSignOut }) {
     : `Backend: ${API_BASE} — Click to re-check`;
 
   return (
-    <main className="app-shell" style={{ "--accent": accent }}>
-      <div className="topbar">
-        <div className="topbar-left">
-          <span className="eyebrow-pill">
-            <span>Stories Reimagined · Sarvam AI</span>
-          </span>
-        </div>
-        <div className="topbar-right">
-          {user && (
-            <button type="button" className="text-btn" onClick={onSignOut} title={user.email || user.phone}>
-              Sign out
+    <div className={sideOpen ? "frame side-open" : "frame"}>
+      <Sidebar open={sideOpen} active={view} onSelect={selectView} onClose={toggleSide} />
+      {sideOpen && <div className="side-backdrop" onClick={toggleSide} aria-hidden="true" />}
+      <main className="app-shell">
+        <div className="topbar">
+          <div className="topbar-left">
+            {!sideOpen && (
+              <button type="button" className="icon-btn" onClick={toggleSide} aria-label="Show tools" aria-controls="sidebar" title="Show tools">
+                <PanelIcon />
+              </button>
+            )}
+            <span className="view-title">{activeName}</span>
+          </div>
+          <div className="topbar-right">
+            <button type="button" className={`status-pill ${health.state}`} onClick={probe} title={statusTitle}>
+              <span className="status-dot" />
+              <span>{statusLabel}</span>
             </button>
-          )}
-          <button
-            type="button"
-            className={`status-pill ${health.state}`}
-            onClick={probe}
-            title={statusTitle}
-          >
-            <span className="status-dot" />
-            <span>{statusLabel}</span>
-          </button>
-          <button
-            type="button"
-            className={`icon-btn theme-btn ${theme}`}
-            onClick={toggleTheme}
-            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-            title={`Switch to ${theme === "dark" ? "Warm Paper" : "Midnight Ink"} mode`}
-          >
-            <span className="theme-icon" key={theme}>
-              <Icon name={theme === "dark" ? "sun" : "moon"} size={17} />
-            </span>
-          </button>
+            <ProfileMenu user={user} onSignOut={onSignOut} theme={theme} onToggleTheme={toggleTheme} docsUrl={`${API_BASE}/docs`} />
+          </div>
         </div>
-      </div>
 
-      <header className="hero">
-        <Scene3D />
-        <div className="brand">
-          <BrandMark size={48} />
-          <span className="brand-wordmark">
-            <h1>Ink <em>n</em> Lens</h1>
-            <span className="brand-kicker">Stories · Sound · Study</span>
-          </span>
-        </div>
-        <p className="tagline">Read any story in <RotatingWord /></p>
-        <svg className="stroke" viewBox="0 0 600 24" preserveAspectRatio="none" aria-hidden="true">
-          <path key={active} pathLength="1" d="M4 15 C 90 2, 170 24, 270 12 S 460 4, 596 14" />
-        </svg>
-        <p className="hero-sub">
-          Turn essays, PDFs, and raw notes into vivid narratives, active-recall quizzes, narrated audio, and multilingual study packs.
-        </p>
-      </header>
+        <header className="hero" hidden={view !== "home"}>
+          <Scene3D />
+          <h1>Ink <em>n</em> Lens</h1>
+          <p className="tagline">Read any story in <RotatingWord /></p>
+          <p className="hero-sub">
+            Turn essays, PDFs, and raw notes into vivid narratives, active-recall quizzes, narrated audio, and multilingual study packs.
+          </p>
+        </header>
 
-      <div className="layout">
-        <section className="sheet sticky-desk desk-left">
+        <section className="sheet desk-left" hidden={view !== "home"}>
           <SlidingTabs
             idPrefix="reader-mode"
             items={[
@@ -871,77 +821,37 @@ export default function App({ user, onSignOut }) {
           </div>
         </section>
 
-        <div className="desk">
-          <div className="studio-rail">
-            <SlidingTabs
-              items={categoryItems}
-              value={category}
-              onChange={handleCategory}
-              className="cat-tabs"
-              tabClassName="cat-tab"
-              ariaLabel="Tool categories"
-            />
-            <nav className="tool-grid" key={category} aria-label="Sarvam tools">
-              {visibleTools.map(([id, name, blurb, iconName, color], idx) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={active === id ? "tile on" : "tile"}
-                  aria-pressed={active === id}
-                  style={{ "--c": color, "--stagger": idx }}
-                  title={blurb}
-                  onClick={() => selectTool(id)}
-                >
-                  <span className="tile-icon"><Icon name={iconName} size={15} /></span>
-                  <span>{name}</span>
-                </button>
-              ))}
-            </nav>
-          </div>
-
-          {/* All panels stay mounted so results survive switching tabs, with smooth directional transitions. */}
-          <div className="panel-stage" ref={stageRef}>
-            {TOOLS.map(([id, name, blurb, iconName, color, Tool, , badge]) => {
-              const isActive = active === id;
-              return (
-                <section
-                  key={id}
-                  className={`panel sheet ${isActive ? "is-active" : "is-inactive"}`}
-                  data-dir={direction}
-                  aria-hidden={!isActive}
-                  style={{ "--c": color }}
-                >
-                  <div className="panel-head">
-                    <div className="section-title-group">
-                      <span className="badge-icon" style={{ "--c": color }}>
-                        <Icon name={iconName} size={18} />
-                      </span>
-                      <div>
-                        <h2>{name}</h2>
-                        <p className="note">{blurb}</p>
-                      </div>
-                    </div>
-                    <span className="model-badge">{badge}</span>
+        {/* All panels stay mounted so results survive switching tools. */}
+        <div className="panel-stage">
+          {TOOLS.map(([id, name, blurb, iconName, color, Tool, , badge]) => (
+            <section key={id} className={`panel sheet ${view === id ? "is-active" : "is-inactive"}`} aria-hidden={view !== id} style={{ "--c": color }}>
+              <div className="panel-head">
+                <div className="section-title-group">
+                  <span className="badge-icon" style={{ "--c": color }}>
+                    <Icon name={iconName} size={18} />
+                  </span>
+                  <div>
+                    <h2>{name}</h2>
+                    <p className="note">{blurb}</p>
                   </div>
-                  <div className="grid">
-                    <Tool page={page} setPage={sendToPage} notify={notify} />
-                  </div>
-                </section>
-              );
-            })}
-          </div>
+                </div>
+                <span className="model-badge">{badge}</span>
+              </div>
+              <div className="grid">
+                <Tool page={page} setPage={sendToPage} notify={notify} />
+              </div>
+            </section>
+          ))}
         </div>
-      </div>
 
-      <footer>
-        <span>Made with Sarvam AI</span>
-        <span className="sep">·</span>
-        <span>Sarvam Year-End Hackathon 2026</span>
-        <span className="sep">·</span>
-        <a href={`${API_BASE}/docs`} target="_blank" rel="noreferrer">API Docs ↗</a>
-      </footer>
+        <footer>
+          <span>Made with Sarvam AI</span>
+          <span className="sep">·</span>
+          <span>Sarvam Year-End Hackathon 2026</span>
+        </footer>
 
-      <Toast message={toast} />
-    </main>
+        <Toast message={toast} />
+      </main>
+    </div>
   );
 }
