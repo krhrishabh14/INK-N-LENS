@@ -11,14 +11,40 @@ const WORKFLOW_STEPS = [
   },
   {
     step: "02",
-    title: "Translate & structure with Sarvam",
-    body: "Move across Indic scripts, reasoning models, and extraction tools inside one workspace.",
+    title: "Translate & structure across 23 languages",
+    body: "Move across 23 Indian languages, Indic scripts, reasoning models, and extraction tools inside one workspace.",
   },
   {
     step: "03",
     title: "Listen, quiz, and ship",
-    body: "Narrate with Bulbul, test retention with active-recall quizzes, or delegate structured tasks.",
+    body: "Narrate with Bulbul (11 voice-enabled languages), test retention with active-recall quizzes, or delegate structured tasks.",
   },
+];
+
+const INDIAN_LANGUAGES_23 = [
+  "Assamese",
+  "Bengali",
+  "Bodo",
+  "Dogri",
+  "English (India)",
+  "Gujarati",
+  "Hindi",
+  "Kannada",
+  "Kashmiri",
+  "Konkani",
+  "Maithili",
+  "Malayalam",
+  "Manipuri (Meitei)",
+  "Marathi",
+  "Nepali",
+  "Odia",
+  "Punjabi",
+  "Sanskrit",
+  "Santali",
+  "Sindhi",
+  "Tamil",
+  "Telugu",
+  "Urdu",
 ];
 
 const LANGUAGE_PREVIEWS = [
@@ -75,7 +101,7 @@ export default function LandingPage({
           <nav className="inl-nav-links" aria-label="Landing sections">
             <a href="#overview">Overview</a>
             <a href="#workflow">Workflow</a>
-            <a href="#languages">Languages</a>
+            <a href="#languages">23 Languages</a>
             <a href="#tools">Sarvam AI</a>
           </nav>
 
@@ -102,11 +128,12 @@ export default function LandingPage({
 
       <main id="top" className="inl-main">
         <section className="inl-hero">
-          <span className="inl-badge">Indic-First AI Reading Workspace</span>
-          <h1 className="inl-h1">Read, translate, and hear any story in Indian languages.</h1>
+          <span className="inl-badge">23 Indian Languages · Indic-First AI Workspace</span>
+          <h1 className="inl-h1">Read, translate, and hear any story in 23 Indian languages.</h1>
           <p className="inl-subtitle">
-            Ink n Lens turns essays, PDFs, books, and raw notes into guided stories,
-            active-recall quizzes, natural voice narration, and multi-model Sarvam AI workflows.
+            Ink n Lens turns essays, PDFs, books, and raw notes into guided stories, active-recall
+            quizzes, natural voice narration, and multi-model Sarvam AI workflows across 23 Indian
+            languages.
           </p>
           <div className="inl-cta-row">
             <button type="button" onClick={onLaunchStudio} className="inl-btn-primary-lg">
@@ -130,7 +157,7 @@ export default function LandingPage({
         <section id="workflow" className="inl-section" aria-label="How the workflow works">
           <h2>How Ink n Lens works</h2>
           <p className="inl-section-sub">
-            One synchronized manuscript loop from raw source text to audio and recall.
+            One synchronized manuscript loop from raw source text to 23-language study, audio, and recall.
           </p>
           <div className="inl-workflow-grid">
             {WORKFLOW_STEPS.map((item) => (
@@ -143,10 +170,11 @@ export default function LandingPage({
           </div>
         </section>
 
-        <section id="languages" className="inl-section" aria-label="Indic language preview">
-          <h2>Built for Indian scripts and voices</h2>
+        <section id="languages" className="inl-section" aria-label="23 Indian languages">
+          <h2>Built for 23 Indian languages</h2>
           <p className="inl-section-sub">
-            Switch scripts to preview how a single passage reads before opening the studio.
+            Read, translate, and study across all 23 Indian languages—including every scheduled
+            Indic script—with Bulbul voice narration available on 11 voice-enabled languages.
           </p>
           <div className="inl-preview-box">
             <div className="inl-lang-pills" role="tablist" aria-label="Preview language">
@@ -166,9 +194,16 @@ export default function LandingPage({
                 );
               })}
             </div>
-            <p className="inl-subtitle" style={{ margin: 0 }} lang={activeLang.code}>
+            <p className="inl-subtitle" style={{ margin: "0 0 18px" }} lang={activeLang.code}>
               {activeLang.sample}
             </p>
+            <div className="inl-lang-pills" aria-label="All 23 supported languages">
+              {INDIAN_LANGUAGES_23.map((langName) => (
+                <span key={langName} className="inl-lang-pill">
+                  {langName}
+                </span>
+              ))}
+            </div>
           </div>
         </section>
 
@@ -213,7 +248,7 @@ export default function LandingPage({
       <footer className="inl-footer">
         <div className="inl-footer-inner">
           <span>Ink n Lens · Stories Reimagined</span>
-          <span>Powered by Sarvam AI</span>
+          <span>23 Indian Languages · Powered by Sarvam AI</span>
         </div>
       </footer>
     </div>
