@@ -46,6 +46,7 @@ const SIDEBAR_STORAGE_KEY = "ink-n-lens-sidebar";
 const THEME_STORAGE_KEY = "ink-n-lens-theme";
 
 const STORY_MODE_LABELS = Object.fromEntries(STORY_MODES);
+const TOOL_IDS = new Set(TOOLS.map(([id]) => id));
 
 const SAMPLES = [
   {
@@ -76,63 +77,11 @@ const ROTATING_LANGUAGES = [
   ["ଓଡ଼ିଆ", "or"],
 ];
 
-const SARVAM_ALL_PRODUCTS = [
-  {
-    id: "sarvam-105b",
-    name: "Sarvam 105B",
-    detail: "Sarvam's own LLM for chat, reasoning and tool calling, built for India.",
-  },
-  {
-    id: "token-factory",
-    name: "Token Factory",
-    detail: "Open-weight LLMs (GLM, Gemma, DeepSeek, Kimi, Qwen) on one OpenAI-compatible API.",
-  },
-  {
-    id: "sarvam-prism",
-    name: "Sarvam Prism",
-    detail: "Decisions API: yes/no, choice and score answers with a probability for each option.",
-  },
-  {
-    id: "saaras",
-    name: "Saaras",
-    detail: "Speech-to-text and speech translation in Indian languages.",
-  },
-  {
-    id: "bulbul",
-    name: "Bulbul",
-    detail: "Natural text-to-speech in Indian languages.",
-  },
-  {
-    id: "dictate",
-    name: "Dictate",
-    detail: "Dictation: speech to clean text, live or from long recordings.",
-  },
-  {
-    id: "mayura-translate",
-    name: "Mayura / Sarvam Translate",
-    detail: "Translate, transliterate and detect Indian languages.",
-  },
-  {
-    id: "document-ai",
-    name: "Document AI",
-    detail: "Parse, extract and translate documents with Sarvam Vision.",
-  },
-  {
-    id: "voice-agents",
-    name: "Voice Agents",
-    detail: "Build, deploy and monitor voice agents.",
-  },
-  {
-    id: "content-studio",
-    name: "Content Studio",
-    detail: "Dubbing and instant voice cloning.",
-  },
-  {
-    id: "cowork",
-    name: "Cowork",
-    detail: "Build and deploy AI agents for real work.",
-  },
-];
+const SARVAM_ALL_PRODUCTS = TOOLS.map(([id, name, blurb]) => ({
+  id,
+  name: SARVAM_PRODUCT_DETAILS[id]?.name || name,
+  detail: SARVAM_PRODUCT_DETAILS[id]?.detail || blurb,
+}));
 
 function uniqueRecentStories(entries) {
   if (!Array.isArray(entries)) return [];
@@ -866,7 +815,11 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
   }, [probe]);
 
   const selectView = useCallback((nextId) => {
-    setView(nextId);
+    const resolved =
+      nextId === "home" || nextId === "desk" || nextId === "plans" || TOOL_IDS.has(nextId)
+        ? nextId
+        : "home";
+    setView(resolved);
     if (window.innerWidth <= SIDEBAR_BREAKPOINT) setSideOpen(false);
     window.scrollTo({ top: 0 });
   }, []);
