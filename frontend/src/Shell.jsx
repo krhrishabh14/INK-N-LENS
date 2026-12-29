@@ -4,15 +4,15 @@ import { BrandMark, Icon } from "./icons.jsx";
 import { TOOL_CATEGORIES, TOOLS } from "./tools.jsx";
 
 export const SARVAM_PRODUCT_DETAILS = {
-  "sarvam-105b": {
+  "105b": {
     name: "Sarvam 105B",
     detail: "Sarvam's own LLM for chat, reasoning and tool calling, built for India.",
   },
-  "token-factory": {
+  factory: {
     name: "Token Factory",
     detail: "Open-weight LLMs (GLM, Gemma, DeepSeek, Kimi, Qwen) on one OpenAI-compatible API.",
   },
-  "sarvam-prism": {
+  prism: {
     name: "Sarvam Prism",
     detail: "Decisions API: yes/no, choice and score answers with a probability for each option.",
   },
@@ -28,19 +28,19 @@ export const SARVAM_PRODUCT_DETAILS = {
     name: "Dictate",
     detail: "Dictation: speech to clean text, live or from long recordings.",
   },
-  "mayura-translate": {
+  translate: {
     name: "Mayura / Sarvam Translate",
     detail: "Translate, transliterate and detect Indian languages.",
   },
-  "document-ai": {
+  docs: {
     name: "Document AI",
     detail: "Parse, extract and translate documents with Sarvam Vision.",
   },
-  "voice-agents": {
+  agent: {
     name: "Voice Agents",
     detail: "Build, deploy and monitor voice agents.",
   },
-  "content-studio": {
+  studio: {
     name: "Content Studio",
     detail: "Dubbing and instant voice cloning.",
   },
@@ -60,7 +60,6 @@ export const PanelIcon = () => (
 /** The left-hand list: home catalog first, then story desk and tools in collapsible groups. */
 export function Sidebar({ open, active, onSelect, onClose }) {
   const [folded, setFolded] = useState({});
-  const activeProduct = SARVAM_PRODUCT_DETAILS[active];
 
   const item = (id, name, icon, color, title) => (
     <button
@@ -106,12 +105,6 @@ export function Sidebar({ open, active, onSelect, onClose }) {
           </div>
         ))}
       </nav>
-      {activeProduct && (
-        <div className="side-foot" aria-label="Sarvam product details">
-          <strong>{activeProduct.name}</strong>
-          <p>{activeProduct.detail}</p>
-        </div>
-      )}
     </aside>
   );
 }
