@@ -7,13 +7,11 @@
       name="description"
       content="Turn books, essays, PDFs, and raw text into reimagined narratives, active-recall quizzes, narrated Bulbul audio, and multi-language study packs with Sarvam AI."
     />
-    <meta name="theme-color" content="#FFFFFF" />
+    <meta name="theme-color" content="#000000" />
     <title>Ink n Lens — Stories Reimagined</title>
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2340558D'/%3E%3Ccircle cx='28' cy='28' r='12' fill='none' stroke='%23F8F6F1' stroke-width='5'/%3E%3Cpath d='M38 38L50 50' stroke='%23F8F6F1' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E"
-    />
+    <link rel="icon" type="image/png" href="/ink_n_lens.png" />
+    <link rel="apple-touch-icon" href="/ink_n_lens.png" />
+    <link rel="manifest" href="/site.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -26,9 +24,9 @@
         const meta = document.querySelector('meta[name="theme-color"]');
         if (saved === "dark") {
           document.documentElement.dataset.theme = "dark";
-          if (meta) meta.setAttribute("content", "#181B1D");
+          if (meta) meta.setAttribute("content", "#000000");
         } else if (meta) {
-          meta.setAttribute("content", "#FFFFFF");
+          meta.setAttribute("content", "#000000");
         }
       } catch {}
     </script>
