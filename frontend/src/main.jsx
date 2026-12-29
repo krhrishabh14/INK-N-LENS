@@ -5,6 +5,22 @@ import AuthGate from "./Auth.jsx";
 import "./index.css";
 
 const DEMO_STORAGE_KEY = "ink-n-lens-guest-demo";
+const THEME_STORAGE_KEY = "ink-n-lens-theme";
+
+function applyInitialTheme() {
+  let theme = "light";
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "dark" || saved === "light") {
+      theme = saved;
+    } else if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
+      theme = "dark";
+    }
+  } catch {}
+  document.documentElement.dataset.theme = theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", theme === "dark" ? "#181B1D" : "#FFFFFF");
+}
 
 function readDemoFlag() {
   try {
@@ -48,18 +64,20 @@ function Root() {
 
   return (
     <AuthGate
-      allowGuest={guestDemo}
+      allowGuest={true}
       forceAuth={authModalOpen}
       onContinueAsGuest={enterDemo}
       onCloseAuth={() => setAuthModalOpen(false)}
     >
       {(session) => {
         const isAuthenticated = Boolean(session?.user || session?.token);
+        const isGuest = !isAuthenticated;
         return (
           <App
             {...session}
-            isGuest={!isAuthenticated && guestDemo}
-            onRequireAuth={!isAuthenticated ? requireAuth : undefined}
+            demoMode={guestDemo || isGuest}
+            isGuest={isGuest}
+            onRequireAuth={isGuest ? requireAuth : undefined}
             onSignOut={async () => {
               await session?.onSignOut?.();
               writeDemoFlag(false);
@@ -73,6 +91,8 @@ function Root() {
     </AuthGate>
   );
 }
+
+applyInitialTheme();
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
