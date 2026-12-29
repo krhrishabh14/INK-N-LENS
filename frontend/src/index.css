@@ -102,6 +102,11 @@ button {
 }
 button:active:not(:disabled) { scale: .98; }
 
+.frame,
+.app-shell {
+  overflow-x: clip;
+}
+
 .app-shell {
   /* Pin the editorial indigo over per-tool inline color hints. */
   --accent: var(--brand-accent) !important;
@@ -111,22 +116,41 @@ button:active:not(:disabled) { scale: .98; }
   margin: 0 auto;
   padding: 18px 20px 56px;
 }
-.topbar, .topbar-left, .topbar-right { display: flex; align-items: center; }
+
 .topbar {
   position: sticky;
   top: 0;
   z-index: 35;
+  display: flex;
+  align-items: center;
   flex-wrap: nowrap;
   justify-content: space-between;
   gap: 12px;
+  width: 100%;
+  min-width: 0;
   margin-bottom: 20px;
-  padding: 8px 0;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--paper) 72%, transparent);
-  backdrop-filter: blur(10px);
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--paper) 94%, var(--sheet) 6%);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-sm);
 }
-.topbar-left { min-width: 0; gap: 8px; }
-.topbar-right { flex-wrap: nowrap; gap: 8px; margin-left: auto; }
+.topbar-left {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 10px;
+}
+.topbar-right {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin-left: auto;
+}
 .view-title { overflow: hidden; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
 
 .eyebrow-pill, .status-pill {
@@ -141,6 +165,7 @@ button:active:not(:disabled) { scale: .98; }
   color: var(--mute);
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mute); }
 .status-pill.ok .status-dot { background: var(--ok); }
@@ -154,6 +179,7 @@ button:active:not(:disabled) { scale: .98; }
   justify-content: center;
   width: 40px;
   height: 40px;
+  flex-shrink: 0;
   border: 1px solid var(--line);
   border-radius: 50%;
   background: var(--sheet);
