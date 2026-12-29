@@ -1,4 +1,7 @@
 """Credits and audio-file safety. No Sarvam calls are made."""
+import hashlib
+import hmac
+import json
 import os
 import tempfile
 
@@ -9,6 +12,7 @@ os.environ["AUTH_SECRET"] = "test-secret"
 os.environ["DATABASE_URL"] = ""
 os.environ["AUTH_REQUIRED"] = "true"
 os.environ["FREE_CREDITS"] = "100"
+os.environ["RAZORPAY_WEBHOOK_SECRET"] = "whsec"
 
 import pytest
 from fastapi import HTTPException
@@ -70,3 +74,20 @@ def test_audio_names_never_repeat():
     first = main._sanitize_audio_filename("../../story.wav")
     assert first != main._sanitize_audio_filename("../../story.wav")
     assert "/" not in first and first.endswith(".wav")
+
+
+def test_paid_order_credits_once_and_checks_amount(client):
+    def send(order_id, paid):
+        order = {"id": order_id, "amount_paid": paid, "notes": {"user_id": "payer", "pack_id": "family_199"}}
+        body = json.dumps({"event": "order.paid", "payload": {"order": {"entity": order}}}).encode()
+        sig = hmac.new(b"whsec", body, hashlib.sha256).hexdigest()
+        return client.post("/billing/razorpay/webhook", content=body, headers={"X-Razorpay-Signature": sig})
+
+    assert send("order_1", 19900).status_code == 200
+    send("order_1", 19900)
+    send("order_2", 4900)  # paid less than the plan costs
+    assert billing.ensure_wallet("payer") == 950
+
+
+def test_unsigned_webhook_is_rejected(client):
+    assert client.post("/billing/razorpay/webhook", content=b"{}").status_code == 401

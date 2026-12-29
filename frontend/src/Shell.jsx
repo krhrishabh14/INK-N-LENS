@@ -39,6 +39,7 @@ export function Sidebar({ open, active, onSelect, onClose }) {
       </div>
       <nav className="side-scroll">
         {item("home", "Story desk", "book", null, "Write, upload or search, then generate a story")}
+        {item("plans", "Upgrade plans", "award", null, "₹49, ₹99 and ₹199 a month")}
         {TOOL_CATEGORIES.filter(([cat]) => cat !== "all").map(([cat, label]) => (
           <div className="side-group" key={cat}>
             <button
@@ -60,7 +61,7 @@ export function Sidebar({ open, active, onSelect, onClose }) {
 }
 
 /** Round button at the top right that opens account and display options. */
-export function ProfileMenu({ user, onSignOut, theme, onToggleTheme, docsUrl }) {
+export function ProfileMenu({ user, onSignOut, theme, onToggleTheme, docsUrl, onPlans }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef(null);
   const name = user?.name || "Guest";
@@ -103,6 +104,10 @@ export function ProfileMenu({ user, onSignOut, theme, onToggleTheme, docsUrl }) 
           <button type="button" onClick={onToggleTheme}>
             <Icon name={theme === "dark" ? "sun" : "moon"} size={15} />
             <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
+          </button>
+          <button type="button" onClick={() => { setOpen(false); onPlans(); }}>
+            <Icon name="award" size={15} />
+            <span>Upgrade plans</span>
           </button>
           <a href="/privacy.html">Privacy policy</a>
           <a href={docsUrl} target="_blank" rel="noreferrer">API docs ↗</a>

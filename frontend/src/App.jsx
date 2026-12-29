@@ -12,6 +12,7 @@ import {
   plainText,
 } from "./api.js";
 import BookAudio from "./BookAudio.jsx";
+import Plans from "./Plans.jsx";
 import { SAMPLE_PAGE, SAMPLE_RESULT } from "./demoData.js";
 import { Icon } from "./icons.jsx";
 import { TOOLS } from "./tools.jsx";
@@ -781,7 +782,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
         localStorage.setItem(THEME_STORAGE_KEY, next);
       } catch {}
       const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute("content", next === "dark" ? "#181B1D" : "#F8F6F1");
+      if (meta) meta.setAttribute("content", next === "dark" ? "#181B1D" : "#FFFFFF");
       return next;
     });
   }, []);
@@ -823,7 +824,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
   }, []);
 
   const activeName = useMemo(
-    () => TOOLS.find(([id]) => id === view)?.[1] || "Story desk",
+    () => (view === "plans" ? "Upgrade plans" : TOOLS.find(([id]) => id === view)?.[1] || "Story desk"),
     [view]
   );
 
@@ -875,6 +876,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
               theme={theme}
               onToggleTheme={toggleTheme}
               docsUrl={`${API_BASE}/docs`}
+              onPlans={() => selectView("plans")}
             />
           </div>
         </div>
@@ -939,6 +941,10 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
               />
             </div>
           </div>
+        </section>
+
+        <section className="sheet" hidden={view !== "plans"}>
+          <Plans active={view === "plans"} user={user} onRequireAuth={onRequireAuth} notify={notify} />
         </section>
 
         <div className="panel-stage">

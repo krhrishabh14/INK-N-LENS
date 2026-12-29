@@ -19,13 +19,13 @@ RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
 
 # INR packs for all-age B2C in India (credits = metered work units)
 PACKS: dict[str, dict[str, Any]] = {
-    "starter_49": {"amount_inr": 49, "credits": 150, "label": "Starter Pack (₹49)"},
-    "reader_99": {"amount_inr": 99, "credits": 360, "label": "Reader Pack (₹99)"},
-    "family_199": {"amount_inr": 199, "credits": 850, "label": "Family Pack (₹199)"},
+    "starter_49": {"amount_inr": 49, "credits": 150, "label": "Starter"},
+    "reader_99": {"amount_inr": 99, "credits": 360, "label": "Reader"},
+    "family_199": {"amount_inr": 199, "credits": 850, "label": "Family"},
 }
 
 # Free allowance: each account is topped back up to this once a day (UTC).
-FREE_CREDITS = int(os.getenv("FREE_CREDITS", "100"))
+FREE_CREDITS = int(os.getenv("FREE_CREDITS", "30"))
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 
@@ -58,10 +58,6 @@ def init_billing_db() -> None:
                 reason TEXT NOT NULL,
                 idempotency_key TEXT UNIQUE,
                 created_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
-            );
-            CREATE TABLE IF NOT EXISTS webhook_events (
-                event_id TEXT PRIMARY KEY,
-                received_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
             );
             """
         )
@@ -163,6 +159,8 @@ async def wallet_summary(request: Request) -> dict[str, Any]:
     return {
         "currency": "INR",
         "credits": ensure_wallet(user_id),
+        "free_daily": FREE_CREDITS,
+        "payments_enabled": bool(RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET),
         "packs": PACKS,
     }
 
@@ -173,7 +171,7 @@ async def create_razorpay_order(req: CreateOrderRequest, request: Request) -> di
     pack = PACKS.get(req.pack_id)
     if not pack:
         raise HTTPException(status_code=400, detail="Invalid credit pack.")
-    if not RAZORPAY_KEY_ID or not RAZORPAY_KEY_SECRET:
+    if not RAZORPAY_KEY_ID or not RAZORPAY_KEY_SECRET or not RAZORPAY_WEBHOOK_SECRET:
         raise HTTPException(status_code=503, detail="Razorpay is not configured.")
 
     import httpx
@@ -205,7 +203,6 @@ def uuid_suffix() -> str:
 async def razorpay_webhook(
     request: Request,
     x_razorpay_signature: Optional[str] = Header(default=None),
-    x_razorpay_event_id: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
     raw_body = await request.body()
     if not RAZORPAY_WEBHOOK_SECRET or not x_razorpay_signature:
@@ -220,28 +217,17 @@ async def razorpay_webhook(
         raise HTTPException(status_code=401, detail="Invalid webhook signature.")
 
     event = json.loads(raw_body.decode("utf-8"))
-    event_id = x_razorpay_event_id or event.get("event_id") or hashlib.sha256(raw_body).hexdigest()
 
-    with _conn() as conn:
-        inserted = conn.execute(
-            "INSERT OR IGNORE INTO webhook_events (event_id) VALUES (?)",
-            (event_id,),
-        ).rowcount
-        if inserted == 0:
-            return {"status": "duplicate"}
-
-    if event.get("event") == "payment.captured":
-        notes = (
-            event.get("payload", {})
-            .get("payment", {})
-            .get("entity", {})
-            .get("notes", {})
-        )
+    # Only order.paid is trusted: its notes were set by this server when it created
+    # the order, unlike payment notes, which the browser can choose.
+    if event.get("event") == "order.paid":
+        order = event.get("payload", {}).get("order", {}).get("entity", {})
+        notes = order.get("notes") or {}
         user_id = notes.get("user_id")
-        pack_id = notes.get("pack_id")
-        if user_id and pack_id in PACKS:
-            credits = PACKS[pack_id]["credits"]
-            credit_wallet(user_id, credits, f"razorpay:{pack_id}", idempotency_key=f"rzp:{event_id}")
+        pack = PACKS.get(notes.get("pack_id"))
+        if user_id and pack and order.get("id") and order.get("amount_paid") == pack["amount_inr"] * 100:
+            # Keyed on the order, so webhook retries never credit twice.
+            credit_wallet(user_id, pack["credits"], f"razorpay:{notes['pack_id']}", idempotency_key=f"rzp:{order['id']}")
 
     return {"status": "ok"}
 

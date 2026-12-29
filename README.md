@@ -171,7 +171,9 @@ Users can sign in with email or phone number and a password, or via Google OAuth
 
 ### Free credits
 
-Story generation, book stories and narration use credits (text story 4, file story 10, narration 5, book story 6). Each account is topped up to `FREE_CREDITS` (default 100) once a day. Failed requests are refunded. Balances are kept in a local SQLite file, so they reset when a free host redeploys.
+Story generation, book stories and narration use credits (text story 4, file story 10, narration 5, book story 6). Each account is topped up to `FREE_CREDITS` (default 30) once a day. Failed requests are refunded. Balances are kept in a local SQLite file, so they reset when a free host redeploys.
+
+**Upgrade plans** (₹49 / 150 credits, ₹99 / 360, ₹199 / 850) are paid month by month through Razorpay, with no auto-debit. To switch them on, set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` on the backend, and add a Razorpay webhook for the `order.paid` event pointing to `/billing/razorpay/webhook`. Use test keys until balances move to a persistent database.
 
 > **Auth limitations:** Email addresses and phone numbers are not currently verified (no OTP or email confirmation link), and password reset is not yet implemented.
 
