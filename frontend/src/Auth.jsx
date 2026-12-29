@@ -4,40 +4,58 @@ import { BrandMark } from "./icons.jsx";
 import Scene3D from "./Scene3D.jsx";
 
 // Google does not allow its sign-in inside an embedded web view, so the Android app offers password login only.
-const IN_ANDROID_APP = navigator.userAgent.includes("InkNLensAndroid");
+const IN_ANDROID_APP =
+  typeof navigator !== "undefined" && navigator.userAgent.includes("InkNLensAndroid");
 
 /**
- * Shows the sign-in page until there is a valid session, unless guest demo mode is enabled.
- * Protected API routes still enforce authentication on the backend.
+ * Non-blocking auth gate:
+ * - When `allowGuest`, `skipGate`, or `nonBlocking` is enabled, it renders `children`
+ *   immediately on first paint without flashing "Connecting… a sleeping server can take a minute."
+ * - Auth checks run silently in the background.
+ * - Sign-in UI is only shown when `forceAuth` is true (or `allowGuest` is false and user is signed out).
  */
 export default function AuthGate({
   children,
   allowGuest = false,
+  skipGate = false,
+  nonBlocking = false,
   forceAuth = false,
   onContinueAsGuest,
   onCloseAuth,
 }) {
-  const [state, setState] = useState({ status: "loading", user: null, googleId: "" });
+  const [state, setState] = useState(() => ({
+    status: getToken() ? "checking" : "idle",
+    user: null,
+    googleId: "",
+  }));
 
   const check = useCallback(async () => {
-    setState((s) => ({ ...s, status: "loading" }));
+    setState((s) => ({ ...s, status: "checking" }));
     try {
       const config = await api("/auth/config");
-      if (!config.required) return setState({ status: "in", user: null, googleId: "" });
-      const googleId = config.google_client_id;
+      if (!config?.required) {
+        setState({ status: "in", user: null, googleId: "" });
+        return;
+      }
+      const googleId = config.google_client_id || "";
       if (getToken()) {
         try {
           const { user } = await api("/auth/me");
-          return setState({ status: "in", user, googleId });
+          setState({ status: "in", user, googleId });
+          return;
         } catch (err) {
-          if (err.status !== 401) throw err;
+          if (err?.status !== 401) throw err;
           setToken("");
         }
       }
       setState({ status: "out", user: null, googleId });
     } catch (err) {
       // A backend without /auth (not redeployed yet) has no accounts to sign in to.
-      setState({ status: err.status === 404 ? "in" : "error", user: null, googleId: "" });
+      setState({
+        status: err?.status === 404 ? "in" : "error",
+        user: null,
+        googleId: "",
+      });
     }
   }, []);
 
@@ -65,32 +83,37 @@ export default function AuthGate({
 
   const signOut = () => {
     setToken("");
-    window.google?.accounts.id.disableAutoSelect();
+    window.google?.accounts?.id?.disableAutoSelect?.();
     setState((s) => ({ ...s, status: "out", user: null }));
   };
 
   const isAuthenticated = state.status === "in" && Boolean(state.user);
-  const canEnterApp = state.status === "in" || (allowGuest && state.status !== "loading");
+  const bypassGate = allowGuest || skipGate || nonBlocking;
+  const canEnterApp = state.status === "in" || bypassGate;
 
   const authCard = (
-    <div className="auth-card" role={forceAuth ? "dialog" : undefined} aria-modal={forceAuth || undefined}>
+    <div
+      className="auth-card"
+      role={forceAuth ? "dialog" : undefined}
+      aria-modal={forceAuth || undefined}
+    >
       <Scene3D />
       <div className="auth-brand">
         <BrandMark />
         <span className="brand-wordmark">
-          <h1>Ink <em>n</em> Lens</h1>
+          <h1>
+            Ink <em>n</em> Lens
+          </h1>
           <span className="brand-kicker">Stories · Sound · Study</span>
         </span>
       </div>
 
-      {state.status === "loading" && (
-        <p className="auth-note">Connecting… a sleeping server can take a minute.</p>
-      )}
-
-      {state.status === "error" && (
+      {state.status === "error" && !bypassGate && (
         <>
           <p className="auth-error">Cannot reach the server right now.</p>
-          <button type="button" className="run" onClick={check}>Try again</button>
+          <button type="button" className="run" onClick={check}>
+            Try again
+          </button>
         </>
       )}
 
@@ -117,7 +140,9 @@ export default function AuthGate({
         </button>
       )}
 
-      <a className="auth-note" href="/privacy.html">Privacy policy</a>
+      <a className="auth-note" href="/privacy.html">
+        Privacy policy
+      </a>
     </div>
   );
 
@@ -179,7 +204,10 @@ function AuthForm({ googleId, onSignIn }) {
   return (
     <>
       <div className="auth-tabs">
-        {[["login", "Log in"], ["signup", "Sign up"]].map(([id, label]) => (
+        {[
+          ["login", "Log in"],
+          ["signup", "Sign up"],
+        ].map(([id, label]) => (
           <button
             key={id}
             type="button"
@@ -195,11 +223,19 @@ function AuthForm({ googleId, onSignIn }) {
       </div>
       <form onSubmit={submit} className="auth-form">
         {signup && (
-          <label>Name
-            <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} required />
+          <label>
+            Name
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoComplete="name"
+              maxLength={80}
+              required
+            />
           </label>
         )}
-        <label>Email or phone number
+        <label>
+          Email or phone number
           <input
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
@@ -209,7 +245,8 @@ function AuthForm({ googleId, onSignIn }) {
             required
           />
         </label>
-        <label>Password
+        <label>
+          Password
           <input
             type="password"
             value={password}
@@ -220,7 +257,11 @@ function AuthForm({ googleId, onSignIn }) {
             required
           />
         </label>
-        {error && <p className="auth-error" role="alert">{error}</p>}
+        {error && (
+          <p className="auth-error" role="alert">
+            {error}
+          </p>
+        )}
         <button type="submit" className="run" disabled={busy}>
           {busy ? "Please wait…" : signup ? "Create account" : "Log in"}
         </button>
