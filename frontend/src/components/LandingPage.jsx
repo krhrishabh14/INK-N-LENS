@@ -187,6 +187,43 @@ const INDIAN_LANGUAGES_23 = [
 
 const QUICK_PREVIEW_CODES = ["en-IN", "hi-IN", "bn", "ta-IN"];
 
+function ThemeIcon({ theme }) {
+  if (theme === "dark") {
+    return (
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+    </svg>
+  );
+}
+
 export default function LandingPage({
   onLaunchStudio,
   onOpenTool,
@@ -204,7 +241,7 @@ export default function LandingPage({
   );
 
   return (
-    <div ref={shellRef} className="inl-page">
+    <div ref={shellRef} className="inl-page" data-theme={theme}>
       <header className="inl-header">
         <div className="inl-header-inner">
           <a href="#top" className="inl-brand">
@@ -227,10 +264,11 @@ export default function LandingPage({
               <button
                 type="button"
                 onClick={onToggleTheme}
-                className="inl-btn-ghost"
-                aria-label="Toggle color theme"
+                className="inl-btn-ghost inl-btn-icon"
+                aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
               >
-                {theme === "dark" ? "Light mode" : "Dark mode"}
+                <ThemeIcon theme={theme} />
               </button>
             )}
             <button type="button" onClick={onOpenPricing} className="inl-btn-ghost">
