@@ -697,13 +697,100 @@ function RotatingWord() {
   );
 }
 
+function LandingPage({ onEnterHome, onOpenDesk, onOpenPlans, onSelectTool }) {
+  return (
+    <div className="landing-shell">
+      <header className="landing-nav">
+        <div className="brand">
+          <Scene3D />
+          <div>
+            <strong>Ink <em>n</em> Lens</strong>
+            <p className="note">Stories Reimagined</p>
+          </div>
+        </div>
+        <div className="row">
+          <button type="button" className="btn-secondary" onClick={onOpenPlans}>
+            Pricing
+          </button>
+          <button type="button" className="run" onClick={onEnterHome}>
+            Launch Studio
+          </button>
+        </div>
+      </header>
+
+      <section className="sheet landing-hero">
+        <span className="model-badge">Sarvam Year-End Hackathon 2026</span>
+        <h1>Read, translate, and hear any story in Indian languages.</h1>
+        <p className="hero-sub">
+          Ink n Lens turns essays, PDFs, books, and raw notes into guided stories, active-recall quizzes,
+          natural voice narration, and multi-model Sarvam AI workflows.
+        </p>
+        <div className="row">
+          <button type="button" className="run" onClick={onOpenDesk}>
+            Start in Story desk
+          </button>
+          <button type="button" className="btn-secondary" onClick={onEnterHome}>
+            Explore all 11 Sarvam tools
+          </button>
+        </div>
+      </section>
+
+      <section className="landing-grid" aria-label="Why Ink n Lens exists">
+        <article className="sheet">
+          <h3>What it is</h3>
+          <p className="note">
+            A single manuscript workspace where your text stays in sync across chat, translation,
+            OCR, speech-to-text, text-to-speech, and agent planning.
+          </p>
+        </article>
+        <article className="sheet">
+          <h3>Why we built it</h3>
+          <p className="note">
+            Most reading tools assume English-first workflows. Ink n Lens is built around Indic
+            languages, scripts, and voices so learners can study in the language they think in.
+          </p>
+        </article>
+        <article className="sheet">
+          <h3>How it helps you</h3>
+          <p className="note">
+            Upload a PDF or paste a chapter, generate a quiz to test retention, listen with Bulbul,
+            or run structured deliverables with Cowork.
+          </p>
+        </article>
+      </section>
+
+      <section className="sheet sarvam-catalog" aria-label="Powered by Sarvam AI">
+        <div className="panel-head">
+          <div>
+            <h2>Powered by Sarvam AI</h2>
+            <p className="note">Click any product to open its dedicated tool inside the studio.</p>
+          </div>
+        </div>
+        <div className="sarvam-catalog-grid">
+          {SARVAM_ALL_PRODUCTS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="sarvam-catalog-item"
+              onClick={() => onSelectTool(item.id)}
+            >
+              <strong>{item.name}</strong>
+              <p className="note">{item.detail}</p>
+            </button>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export default function App({ user, onSignOut, isGuest = false, onRequireAuth }) {
   const [page, setPage] = useState(() => {
     const saved = loadStorage(PAGE_STORAGE_KEY, "");
     return typeof saved === "string" && saved.length > 0 ? saved : SAMPLES[0].text;
   });
   const [history, setHistory] = useState([]);
-  const [view, setView] = useState("home");
+  const [view, setView] = useState("landing");
   const [sideOpen, setSideOpen] = useState(
     () => window.innerWidth > SIDEBAR_BREAKPOINT && loadStorage(SIDEBAR_STORAGE_KEY, true)
   );
@@ -816,9 +903,13 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
 
   const selectView = useCallback((nextId) => {
     const resolved =
-      nextId === "home" || nextId === "desk" || nextId === "plans" || TOOL_IDS.has(nextId)
+      nextId === "landing" ||
+      nextId === "home" ||
+      nextId === "desk" ||
+      nextId === "plans" ||
+      TOOL_IDS.has(nextId)
         ? nextId
-        : "home";
+        : "landing";
     setView(resolved);
     if (window.innerWidth <= SIDEBAR_BREAKPOINT) setSideOpen(false);
     window.scrollTo({ top: 0 });
@@ -833,6 +924,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
   }, []);
 
   const activeName = useMemo(() => {
+    if (view === "landing") return "Overview";
     if (view === "home") return "Home";
     if (view === "desk") return "Story desk";
     if (view === "plans") return "Upgrade plans";
@@ -849,6 +941,20 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
   const statusTitle = health.info
     ? `${health.latencyMs != null ? `${health.latencyMs} ms · ` : ""}Backend v${health.info.version || "1.0"} · ${health.info.story_languages || 23} story langs · ${health.info.voice_languages || 11} voice langs — Click to re-check`
     : `Backend: ${API_BASE} — Click to re-check`;
+
+  if (view === "landing") {
+    return (
+      <>
+        <LandingPage
+          onEnterHome={() => selectView("home")}
+          onOpenDesk={() => selectView("desk")}
+          onOpenPlans={() => selectView("plans")}
+          onSelectTool={(toolId) => selectView(toolId)}
+        />
+        <Toast message={toast} />
+      </>
+    );
+  }
 
   return (
     <div className={sideOpen ? "frame side-open" : "frame"}>
