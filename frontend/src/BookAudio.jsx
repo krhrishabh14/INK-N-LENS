@@ -225,7 +225,7 @@ function BookAudioPlayer({ url, autoPlay, filename }) {
   );
 }
 
-export default function BookAudio({ onSendToPage, notify }) {
+export default function BookAudio({ onSendToPage, notify, isGuest, onRequireAuth }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [searched, setSearched] = useState(false);
@@ -362,6 +362,7 @@ export default function BookAudio({ onSendToPage, notify }) {
     const options = { query, language, length, style, speaker, pace, chapterHint };
     const targetBook = bookOverride || selected || (query.trim() ? { id: `title:${query.trim()}`, title: query.trim(), author: "" } : null);
     if (!targetBook?.title) return;
+    if (isGuest && onRequireAuth?.()) return;
 
     narrationController.current?.abort();
     narrateTask.cancel();

@@ -115,7 +115,7 @@ export async function api(
       typeof data.detail === "string"
         ? data.detail
         : billing
-        ? `Insufficient credits (${billing.balance}/${billing.requiredCredits} required).`
+        ? `Out of free credits: this needs ${billing.requiredCredits} and you have ${billing.balance}. They refill daily (5:30 am IST).`
         : data.detail
         ? JSON.stringify(data.detail)
         : "";

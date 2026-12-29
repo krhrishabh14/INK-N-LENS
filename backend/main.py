@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+import logging
 import os
 from pathlib import Path
 import re
@@ -28,6 +29,7 @@ except ModuleNotFoundError:
     import auth, billing
     from routers import cowork, voice_agent
 
+logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent
 AUDIO_DIR = BASE_DIR / "generated_audio"
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
@@ -131,15 +133,9 @@ app.add_middleware(
 
 
 def _sanitize_audio_filename(requested: Optional[str]) -> str:
-    if not requested:
-        return f"narration_{uuid.uuid4().hex[:12]}.wav"
-    base = Path(requested).name
-    cleaned = SAFE_FILENAME_RE.sub("_", base).strip("._")
-    if not cleaned:
-        return f"narration_{uuid.uuid4().hex[:12]}.wav"
-    if not cleaned.lower().endswith((".wav", ".mp3")):
-        cleaned = f"{cleaned}.wav"
-    return cleaned
+    """A readable but unguessable name, so no request can overwrite another's audio."""
+    stem = SAFE_FILENAME_RE.sub("_", Path(requested or "").stem).strip("._")[:40]
+    return f"{stem or 'narration'}_{uuid.uuid4().hex}.wav"
 
 
 def _reserve_for_user(request: Request, cost: int, reason: str) -> tuple[Optional[str], int]:
@@ -223,9 +219,8 @@ async def process_content(
     resolved_length = length if length in STORY_LENGTHS else "medium"
 
     cost = PROCESS_FILE_COST if file is not None else PROCESS_TEXT_COST
-    user_id, reserved = _reserve_for_user(request, cost, "process")
-
     sarvam = get_sarvam()
+    user_id, reserved = _reserve_for_user(request, cost, "process")
 
     try:
         extracted_text = (text or "").strip()
@@ -271,8 +266,7 @@ async def process_content(
             "result": result,
         }
     except HTTPException as exc:
-        if exc.status_code >= 500:
-            _refund_if_reserved(user_id, reserved, "process")
+        _refund_if_reserved(user_id, reserved, "process")
         raise
     except ValueError as exc:
         _refund_if_reserved(user_id, reserved, "process")
@@ -286,7 +280,8 @@ async def process_content(
         raise HTTPException(status_code=502, detail=f"Upstream network error: {exc}") from exc
     except Exception as exc:
         _refund_if_reserved(user_id, reserved, "process")
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        logger.exception("Request failed")
+        raise HTTPException(status_code=500, detail="Something went wrong. Please try again.") from exc
 
 
 @app.post("/narrate")
@@ -301,8 +296,8 @@ async def narrate_story(req: NarrateRequest, request: Request) -> dict[str, Any]
             detail=f"Voice narration is not supported for '{req.language}'. Supported languages: {supported}",
         )
 
-    user_id, reserved = _reserve_for_user(request, NARRATE_COST, "narrate")
     sarvam = get_sarvam()
+    user_id, reserved = _reserve_for_user(request, NARRATE_COST, "narrate")
 
     try:
         safe_name = _sanitize_audio_filename(req.output_filename)
@@ -333,8 +328,7 @@ async def narrate_story(req: NarrateRequest, request: Request) -> dict[str, Any]
             "meta": meta,
         }
     except HTTPException as exc:
-        if exc.status_code >= 500:
-            _refund_if_reserved(user_id, reserved, "narrate")
+        _refund_if_reserved(user_id, reserved, "narrate")
         raise
     except ValueError as exc:
         _refund_if_reserved(user_id, reserved, "narrate")
@@ -347,7 +341,8 @@ async def narrate_story(req: NarrateRequest, request: Request) -> dict[str, Any]
         raise HTTPException(status_code=502, detail=f"Upstream network error: {exc}") from exc
     except Exception as exc:
         _refund_if_reserved(user_id, reserved, "narrate")
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        logger.exception("Request failed")
+        raise HTTPException(status_code=500, detail="Something went wrong. Please try again.") from exc
 
 
 @app.get("/books/search")
@@ -420,8 +415,8 @@ async def create_book_audio_story(req: BookStoryRequest, request: Request) -> di
     resolved_style = req.style if req.style in STORY_MODES else "cinematic"
 
     cost = BOOK_STORY_NARRATED_COST if req.auto_narrate else BOOK_STORY_COST
-    user_id, reserved = _reserve_for_user(request, cost, "books_story")
     sarvam = get_sarvam()
+    user_id, reserved = _reserve_for_user(request, cost, "books_story")
 
     try:
         result = await sarvam.generate_book_audio_story(
@@ -445,12 +440,16 @@ async def create_book_audio_story(req: BookStoryRequest, request: Request) -> di
                     speaker=resolved_speaker,
                     pace=req.pace,
                 )
-                safe_name = _sanitize_audio_filename(f"book_{uuid.uuid4().hex[:10]}.wav")
+                safe_name = _sanitize_audio_filename("book")
                 (AUDIO_DIR / safe_name).write_bytes(wav_bytes)
                 await asyncio.to_thread(_prune_audio_dir)
                 audio_url = f"/audio/{safe_name}"
-            except Exception as exc:
-                narration_error = str(exc)
+            except Exception:
+                logger.exception("Book narration failed")
+                narration_error = "Narration failed. The story is ready; try Play audio again."
+                extra = BOOK_STORY_NARRATED_COST - BOOK_STORY_COST
+                _refund_if_reserved(user_id, extra if reserved else 0, "books_narration")
+                reserved = BOOK_STORY_COST if reserved else 0
 
         return {
             "status": "ok",
@@ -460,8 +459,7 @@ async def create_book_audio_story(req: BookStoryRequest, request: Request) -> di
             "narration_error": narration_error,
         }
     except HTTPException as exc:
-        if exc.status_code >= 500:
-            _refund_if_reserved(user_id, reserved, "books_story")
+        _refund_if_reserved(user_id, reserved, "books_story")
         raise
     except ValueError as exc:
         _refund_if_reserved(user_id, reserved, "books_story")
@@ -475,7 +473,8 @@ async def create_book_audio_story(req: BookStoryRequest, request: Request) -> di
         raise HTTPException(status_code=502, detail=f"Upstream network error: {exc}") from exc
     except Exception as exc:
         _refund_if_reserved(user_id, reserved, "books_story")
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        logger.exception("Request failed")
+        raise HTTPException(status_code=500, detail="Something went wrong. Please try again.") from exc
 
 
 @app.get("/audio/{filename}")

@@ -5,6 +5,11 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from .common import auth_headers, call_sarvam
 
+try:
+    from backend.sarvam_client import DEFAULT_SPEAKERS
+except ModuleNotFoundError:
+    from sarvam_client import DEFAULT_SPEAKERS
+
 router = APIRouter(prefix="/api/voice-agent", tags=["Voice Agents"])
 MAX_AUDIO = 25 * 1024 * 1024
 
@@ -60,7 +65,7 @@ async def voice_agent_turn(
                 "text": reply_text[:2500],
                 "language_code": language_code,
                 "model": "bulbul:v4-flash",
-                "speaker": "simran_en_customer",
+                "speaker": DEFAULT_SPEAKERS.get(language_code, DEFAULT_SPEAKERS["en-IN"]),
             },
         )
         audios = tts.get("audios") or []
