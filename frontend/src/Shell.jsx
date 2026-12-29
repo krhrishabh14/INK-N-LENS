@@ -3,6 +3,53 @@ import { fetchWallet } from "./api.js";
 import { BrandMark, Icon } from "./icons.jsx";
 import { TOOL_CATEGORIES, TOOLS } from "./tools.jsx";
 
+export const SARVAM_PRODUCT_DETAILS = {
+  "sarvam-105b": {
+    name: "Sarvam 105B",
+    detail: "Sarvam's own LLM for chat, reasoning and tool calling, built for India.",
+  },
+  "token-factory": {
+    name: "Token Factory",
+    detail: "Open-weight LLMs (GLM, Gemma, DeepSeek, Kimi, Qwen) on one OpenAI-compatible API.",
+  },
+  "sarvam-prism": {
+    name: "Sarvam Prism",
+    detail: "Decisions API: yes/no, choice and score answers with a probability for each option.",
+  },
+  saaras: {
+    name: "Saaras",
+    detail: "Speech-to-text and speech translation in Indian languages.",
+  },
+  bulbul: {
+    name: "Bulbul",
+    detail: "Natural text-to-speech in Indian languages.",
+  },
+  dictate: {
+    name: "Dictate",
+    detail: "Dictation: speech to clean text, live or from long recordings.",
+  },
+  "mayura-translate": {
+    name: "Mayura / Sarvam Translate",
+    detail: "Translate, transliterate and detect Indian languages.",
+  },
+  "document-ai": {
+    name: "Document AI",
+    detail: "Parse, extract and translate documents with Sarvam Vision.",
+  },
+  "voice-agents": {
+    name: "Voice Agents",
+    detail: "Build, deploy and monitor voice agents.",
+  },
+  "content-studio": {
+    name: "Content Studio",
+    detail: "Dubbing and instant voice cloning.",
+  },
+  cowork: {
+    name: "Cowork",
+    detail: "Build and deploy AI agents for real work.",
+  },
+};
+
 export const PanelIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
     <rect x="3" y="4" width="18" height="16" rx="3" />
@@ -13,6 +60,8 @@ export const PanelIcon = () => (
 /** The left-hand list: the story desk first, then the tools in collapsible groups. */
 export function Sidebar({ open, active, onSelect, onClose }) {
   const [folded, setFolded] = useState({});
+  const activeProduct = SARVAM_PRODUCT_DETAILS[active];
+
   const item = (id, name, icon, color, title) => (
     <button
       key={id}
@@ -52,10 +101,16 @@ export function Sidebar({ open, active, onSelect, onClose }) {
               <span className="side-caret" aria-hidden="true">›</span>
             </button>
             {!folded[cat] && TOOLS.filter((t) => t[6] === cat).map(([id, name, blurb, icon, color]) =>
-              item(id, name, icon, color, blurb))}
+              item(id, name, icon, color, SARVAM_PRODUCT_DETAILS[id]?.detail || blurb))}
           </div>
         ))}
       </nav>
+      {activeProduct && (
+        <div className="side-foot" aria-label="Sarvam product details">
+          <strong>{activeProduct.name}</strong>
+          <p>{activeProduct.detail}</p>
+        </div>
+      )}
     </aside>
   );
 }
