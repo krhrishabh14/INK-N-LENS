@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useState } from "react";
+import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import AuthGate from "./Auth.jsx";
@@ -20,6 +20,15 @@ function applyInitialTheme() {
   document.documentElement.dataset.theme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", theme === "dark" ? "#181B1D" : "#FFFFFF");
+}
+
+function isLandingRoute() {
+  if (typeof window === "undefined") return true;
+  const params = new URLSearchParams(window.location.search);
+  const view = params.get("view");
+  if (view && view !== "landing") return false;
+  const path = window.location.pathname.replace(/^\/+|\/+$/g, "");
+  return path === "" || path === "landing";
 }
 
 function readDemoFlag() {
@@ -44,6 +53,13 @@ function writeDemoFlag(enabled) {
 function Root() {
   const [guestDemo, setGuestDemo] = useState(readDemoFlag);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [onLanding, setOnLanding] = useState(isLandingRoute);
+
+  useEffect(() => {
+    const syncRoute = () => setOnLanding(isLandingRoute());
+    window.addEventListener("popstate", syncRoute);
+    return () => window.removeEventListener("popstate", syncRoute);
+  }, []);
 
   const enterDemo = useCallback(() => {
     writeDemoFlag(true);
@@ -62,9 +78,18 @@ function Root() {
     return true;
   }, []);
 
+  const handleSignOut = useCallback(async (sessionSignOut) => {
+    await sessionSignOut?.();
+    writeDemoFlag(false);
+    setGuestDemo(false);
+    setAuthModalOpen(false);
+  }, []);
+
   return (
     <AuthGate
       allowGuest={true}
+      skipGate={onLanding && !authModalOpen}
+      nonBlocking={onLanding && !authModalOpen}
       forceAuth={authModalOpen}
       onContinueAsGuest={enterDemo}
       onCloseAuth={() => setAuthModalOpen(false)}
@@ -78,12 +103,7 @@ function Root() {
             demoMode={guestDemo || isGuest}
             isGuest={isGuest}
             onRequireAuth={isGuest ? requireAuth : undefined}
-            onSignOut={async () => {
-              await session?.onSignOut?.();
-              writeDemoFlag(false);
-              setGuestDemo(false);
-              setAuthModalOpen(false);
-            }}
+            onSignOut={() => handleSignOut(session?.onSignOut)}
             onOpenAuth={exitDemoToAuth}
           />
         );
