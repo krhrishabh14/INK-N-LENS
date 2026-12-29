@@ -246,7 +246,11 @@ export default function LandingPage({
       <header className="inl-header">
         <div className="inl-header-inner">
           <a href="#top" className="inl-brand">
-            <div className="inl-logo">IL</div>
+            <img
+              src="/ink_n_lens.png"
+              alt="Ink n Lens"
+              className="inl-logo"
+            />
             <div>
               <div className="inl-brand-title">Ink n Lens</div>
               <div className="inl-brand-sub">Stories Reimagined</div>
