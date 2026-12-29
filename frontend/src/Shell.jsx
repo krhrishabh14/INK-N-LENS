@@ -57,7 +57,7 @@ export const PanelIcon = () => (
   </svg>
 );
 
-/** The left-hand list: the story desk first, then the tools in collapsible groups. */
+/** The left-hand list: home catalog first, then story desk and tools in collapsible groups. */
 export function Sidebar({ open, active, onSelect, onClose }) {
   const [folded, setFolded] = useState({});
   const activeProduct = SARVAM_PRODUCT_DETAILS[active];
@@ -87,7 +87,8 @@ export function Sidebar({ open, active, onSelect, onClose }) {
         </button>
       </div>
       <nav className="side-scroll">
-        {item("home", "Story desk", "book", null, "Write, upload or search, then generate a story")}
+        {item("home", "Home", "sparkles", null, "All Sarvam AI products overview")}
+        {item("desk", "Story desk", "book", null, "Write, upload or search, then generate a story")}
         {item("plans", "Upgrade plans", "award", null, "₹49, ₹99 and ₹199 a month")}
         {TOOL_CATEGORIES.filter(([cat]) => cat !== "all").map(([cat, label]) => (
           <div className="side-group" key={cat}>
