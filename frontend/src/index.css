@@ -770,3 +770,89 @@ footer .sep { color: var(--line-strong); }
 .plan-price small { font-size: 13px; font-weight: 400; color: var(--mute); }
 .plan-card ul { display: grid; gap: 6px; padding-left: 18px; font-size: 13.5px; color: var(--ink-soft); }
 .plan-card .run { margin-top: auto; }
+
+/* Sarvam products catalog (Home) & per-tool metadata */
+.sarvam-catalog {
+  display: grid;
+  gap: 14px;
+}
+
+.sarvam-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.sarvam-catalog-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--sheet-elev);
+  color: var(--ink);
+  text-align: left;
+  box-shadow: var(--shadow-sm);
+}
+
+.sarvam-catalog-item:hover,
+.sarvam-catalog-item.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}
+
+.sarvam-catalog-item strong {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 1.25;
+}
+
+.sarvam-catalog-item .note {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.sarvam-tool-meta {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--paper-deep);
+}
+
+.sarvam-tool-meta strong {
+  font-size: 14px;
+}
+
+.side-foot {
+  display: grid;
+  gap: 4px;
+  margin: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--sheet-elev);
+}
+
+.side-foot strong {
+  font-size: 13.5px;
+  line-height: 1.25;
+}
+
+.side-foot p {
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+@media (max-width: 520px) {
+  .sarvam-catalog-grid { grid-template-columns: 1fr; }
+}
