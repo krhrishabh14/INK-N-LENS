@@ -70,7 +70,7 @@ export default function Plans({ active, user, onRequireAuth, notify }) {
         <p className="note">
           {user && wallet ? `You have ${wallet.credits} credits. ` : ""}
           Free accounts are topped up to {wallet?.free_daily ?? 30} credits every day. Plans are paid month by
-          month with no auto-debit, and bought credits carry over.
+          month with no auto-debit, bought credits carry over, and each payment unlocks Epic for 30 days.
         </p>
       </div>
       <ErrorAlert message={error} />
@@ -84,6 +84,7 @@ export default function Plans({ active, user, onRequireAuth, notify }) {
             <div className="plan-price">₹{p.amount_inr}<small> / month</small></div>
             <ul>
               <li>{p.credits} credits</li>
+              <li>Epic stories (about 2,000–2,500 words)</li>
               <li>About {Math.floor(p.credits / 4)} text stories</li>
               <li>or {Math.floor(p.credits / 5)} narrations</li>
             </ul>

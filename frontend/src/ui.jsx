@@ -13,7 +13,7 @@ export const STORY_LENGTHS = [
   ["short", "Short (~300w)"],
   ["medium", "Medium (~550w)"],
   ["long", "Long (~900w)"],
-  ["epic", "Epic (~1,300w)"],
+  ["epic", "Epic (~2,000–2,500w) · Plans"],
 ];
 
 /** All 11 languages supported by Bulbul TTS & core Sarvam APIs. */

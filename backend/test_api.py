@@ -91,3 +91,15 @@ def test_paid_order_credits_once_and_checks_amount(client):
 
 def test_unsigned_webhook_is_rejected(client):
     assert client.post("/billing/razorpay/webhook", content=b"{}").status_code == 401
+
+
+def test_epic_needs_a_plan(client, monkeypatch):
+    monkeypatch.setattr(main, "_sarvam_instance", FailingSarvam())
+    monkeypatch.delenv("EPIC_FREE", raising=False)
+    headers = signup(client, "epic@example.com")
+    data = {"text": "hi", "length": "epic"}
+    assert client.post("/process", data=data, headers=headers).status_code == 403
+    user_id = client.get("/auth/me", headers=headers).json()["user"]["id"]
+    billing.credit_wallet(user_id, 150, "razorpay:starter_49")
+    # Past the plan check; the stand-in model then fails.
+    assert client.post("/process", data=data, headers=headers).status_code == 422

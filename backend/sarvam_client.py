@@ -42,10 +42,10 @@ STORY_LENGTHS = {
         "paragraphs": "7 to 10 immersive paragraphs",
     },
     "epic": {
-        "label": "Epic (~1300w)",
-        "target_words": 1300,
-        "min_words": 820,
-        "paragraphs": "10 to 14 richly paced paragraphs",
+        "label": "Epic (~2000-2500w)",
+        "target_words": 2250,
+        "min_words": 2000,
+        "paragraphs": "18 to 24 richly paced paragraphs, never more than 2500 words in total",
     },
 }
 
@@ -461,6 +461,8 @@ class SarvamClient:
           f"{BASE_URL}/v1/chat/completions",
           headers=self.headers,
           json=payload,
+          # Epic stories take far longer to write than the default 90 s allows.
+          timeout=240.0 if min_story_words >= 2000 else 90.0,
       )
       resp.raise_for_status()
       data = resp.json()

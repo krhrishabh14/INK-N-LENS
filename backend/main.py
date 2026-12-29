@@ -151,6 +151,15 @@ def _reserve_for_user(request: Request, cost: int, reason: str) -> tuple[Optiona
     return user_id, cost
 
 
+def _require_plan_for_epic(request: Request, length: str) -> None:
+    user = getattr(request.state, "user", None)  # None only when sign-in is turned off
+    if length == "epic" and user and not billing.epic_unlocked(user["id"]):
+        raise HTTPException(
+            status_code=403,
+            detail="Epic stories are part of the upgrade plans. Open Upgrade plans, or pick a shorter length.",
+        )
+
+
 def _refund_if_reserved(user_id: Optional[str], reserved_cost: int, reason: str) -> None:
     if user_id and reserved_cost > 0:
         try:
@@ -218,6 +227,7 @@ async def process_content(
     resolved_mode = mode if mode in STORY_MODES else "story_and_quiz"
     resolved_length = length if length in STORY_LENGTHS else "medium"
 
+    _require_plan_for_epic(request, resolved_length)
     cost = PROCESS_FILE_COST if file is not None else PROCESS_TEXT_COST
     sarvam = get_sarvam()
     user_id, reserved = _reserve_for_user(request, cost, "process")
@@ -414,6 +424,7 @@ async def create_book_audio_story(req: BookStoryRequest, request: Request) -> di
     resolved_length = req.length if req.length in STORY_LENGTHS else "medium"
     resolved_style = req.style if req.style in STORY_MODES else "cinematic"
 
+    _require_plan_for_epic(request, resolved_length)
     cost = BOOK_STORY_NARRATED_COST if req.auto_narrate else BOOK_STORY_COST
     sarvam = get_sarvam()
     user_id, reserved = _reserve_for_user(request, cost, "books_story")

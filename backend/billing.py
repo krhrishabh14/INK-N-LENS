@@ -91,6 +91,21 @@ def ensure_wallet(user_id: str) -> int:
         return int(row["credits"]) if row else 0
 
 
+def has_plan(user_id: str) -> bool:
+    """True if the user paid for any plan in the last 30 days."""
+    with _conn() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM ledger WHERE user_id = ? AND reason LIKE 'razorpay:%' AND created_at > ?",
+            (user_id, time.time() - 30 * 24 * 60 * 60),
+        ).fetchone()
+        return row is not None
+
+
+def epic_unlocked(user_id: str) -> bool:
+    # EPIC_FREE=true opens Epic to everyone, for demos while payments are off.
+    return os.getenv("EPIC_FREE", "").strip().lower() == "true" or has_plan(user_id)
+
+
 def reserve_credits(user_id: str, amount: int, reason: str, idempotency_key: Optional[str] = None) -> int:
     if amount <= 0:
         return ensure_wallet(user_id)
@@ -160,6 +175,7 @@ async def wallet_summary(request: Request) -> dict[str, Any]:
         "currency": "INR",
         "credits": ensure_wallet(user_id),
         "free_daily": FREE_CREDITS,
+        "epic_unlocked": epic_unlocked(user_id),
         "payments_enabled": bool(RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET),
         "packs": PACKS,
     }

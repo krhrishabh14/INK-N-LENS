@@ -33,7 +33,7 @@ export async function api(
   path,
   body,
   {
-    timeoutMs = SLOW_PATHS.includes(path) ? 300000 : 120000,
+    timeoutMs = SLOW_PATHS.includes(path) ? 600000 : 120000,
     signal,
     idempotencyKey,
   } = {}
