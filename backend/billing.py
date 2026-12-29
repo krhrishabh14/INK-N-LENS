@@ -5,13 +5,14 @@ import hmac
 import json
 import os
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-DB_PATH = Path(os.getenv("BILLING_DB_PATH", Path(__file__).resolve().parent / "billing.db"))
+DB_PATH = Path(os.getenv("BILLING_DB_PATH", Path(__file__).resolve().parent / "data" / "billing.db"))
 RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "")
 RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "")
 RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
@@ -22,6 +23,9 @@ PACKS: dict[str, dict[str, Any]] = {
     "reader_99": {"amount_inr": 99, "credits": 360, "label": "Reader Pack (₹99)"},
     "family_199": {"amount_inr": 199, "credits": 850, "label": "Family Pack (₹199)"},
 }
+
+# Free allowance: each account is topped back up to this once a day (UTC).
+FREE_CREDITS = int(os.getenv("FREE_CREDITS", "100"))
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 
@@ -41,6 +45,11 @@ def init_billing_db() -> None:
                 user_id TEXT PRIMARY KEY,
                 credits INTEGER NOT NULL DEFAULT 25,
                 updated_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
+            );
+            CREATE TABLE IF NOT EXISTS refills (
+                user_id TEXT NOT NULL,
+                day TEXT NOT NULL,
+                PRIMARY KEY (user_id, day)
             );
             CREATE TABLE IF NOT EXISTS ledger (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -68,9 +77,20 @@ def get_user_id(request: Request) -> str:
     raise HTTPException(status_code=401, detail="Authentication required for billing.")
 
 
+def _top_up(conn: sqlite3.Connection, user_id: str) -> None:
+    """Create the wallet, and raise it to the free allowance once per day."""
+    conn.execute("INSERT OR IGNORE INTO wallets (user_id, credits) VALUES (?, ?)", (user_id, FREE_CREDITS))
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    first_today = conn.execute(
+        "INSERT OR IGNORE INTO refills (user_id, day) VALUES (?, ?)", (user_id, day)
+    ).rowcount
+    if first_today:
+        conn.execute("UPDATE wallets SET credits = MAX(credits, ?) WHERE user_id = ?", (FREE_CREDITS, user_id))
+
+
 def ensure_wallet(user_id: str) -> int:
     with _conn() as conn:
-        conn.execute("INSERT OR IGNORE INTO wallets (user_id, credits) VALUES (?, 25)", (user_id,))
+        _top_up(conn, user_id)
         row = conn.execute("SELECT credits FROM wallets WHERE user_id = ?", (user_id,)).fetchone()
         return int(row["credits"]) if row else 0
 
@@ -78,13 +98,17 @@ def ensure_wallet(user_id: str) -> int:
 def reserve_credits(user_id: str, amount: int, reason: str, idempotency_key: Optional[str] = None) -> int:
     if amount <= 0:
         return ensure_wallet(user_id)
+    # Keys are scoped to the user so one account cannot collide with another's.
+    key = f"{user_id}:{idempotency_key}" if idempotency_key else None
     with _conn() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        conn.execute("INSERT OR IGNORE INTO wallets (user_id, credits) VALUES (?, 25)", (user_id,))
+        # A repeated key must not run the paid work again for free.
+        if key and conn.execute("SELECT 1 FROM ledger WHERE idempotency_key = ?", (key,)).fetchone():
+            raise HTTPException(status_code=409, detail="This request was already submitted.")
+        _top_up(conn, user_id)
         row = conn.execute("SELECT credits FROM wallets WHERE user_id = ?", (user_id,)).fetchone()
         balance = int(row["credits"]) if row else 0
         if balance < amount:
-            conn.execute("ROLLBACK")
             raise HTTPException(
                 status_code=402,
                 detail={
@@ -95,23 +119,15 @@ def reserve_credits(user_id: str, amount: int, reason: str, idempotency_key: Opt
                     "packs": PACKS,
                 },
             )
-        if idempotency_key:
-            existing = conn.execute(
-                "SELECT 1 FROM ledger WHERE idempotency_key = ?", (idempotency_key,)
-            ).fetchone()
-            if existing:
-                return balance
         conn.execute(
             "UPDATE wallets SET credits = credits - ?, updated_at = strftime('%s', 'now') WHERE user_id = ?",
             (amount, user_id),
         )
         conn.execute(
             "INSERT INTO ledger (user_id, delta, reason, idempotency_key) VALUES (?, ?, ?, ?)",
-            (user_id, -amount, reason, idempotency_key),
+            (user_id, -amount, reason, key),
         )
-        new_balance = balance - amount
-        conn.execute("COMMIT")
-        return new_balance
+        return balance - amount
 
 
 def credit_wallet(user_id: str, amount: int, reason: str, idempotency_key: Optional[str] = None) -> int:
@@ -124,7 +140,7 @@ def credit_wallet(user_id: str, amount: int, reason: str, idempotency_key: Optio
             if existing:
                 row = conn.execute("SELECT credits FROM wallets WHERE user_id = ?", (user_id,)).fetchone()
                 return int(row["credits"]) if row else 0
-        conn.execute("INSERT OR IGNORE INTO wallets (user_id, credits) VALUES (?, 25)", (user_id,))
+        _top_up(conn, user_id)
         conn.execute(
             "UPDATE wallets SET credits = credits + ?, updated_at = strftime('%s', 'now') WHERE user_id = ?",
             (amount, user_id),
@@ -134,7 +150,6 @@ def credit_wallet(user_id: str, amount: int, reason: str, idempotency_key: Optio
             (user_id, amount, reason, idempotency_key),
         )
         row = conn.execute("SELECT credits FROM wallets WHERE user_id = ?", (user_id,)).fetchone()
-        conn.execute("COMMIT")
         return int(row["credits"]) if row else 0
 
 

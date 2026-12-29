@@ -751,3 +751,8 @@ footer .sep { color: var(--line-strong); }
 }
 .profile-menu button:hover, .profile-menu a:hover { background: var(--accent-soft); }
 .profile-menu .profile-out { color: var(--err); }
+
+/* Phones: no scroll box inside the page scroll. */
+@media (max-width: 640px) {
+  .story-card .story-body { max-height: none; overflow: visible; }
+}

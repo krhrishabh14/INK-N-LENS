@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { fetchWallet } from "./api.js";
 import { BrandMark, Icon } from "./icons.jsx";
 import { TOOL_CATEGORIES, TOOLS } from "./tools.jsx";
 
@@ -64,6 +65,15 @@ export function ProfileMenu({ user, onSignOut, theme, onToggleTheme, docsUrl }) 
   const wrap = useRef(null);
   const name = user?.name || "Guest";
   const contact = user?.email || user?.phone || "";
+  const [credits, setCredits] = useState(null);
+
+  useEffect(() => {
+    if (!open || !user) return;
+    let live = true;
+    setCredits(null);
+    fetchWallet().then((w) => live && setCredits(w.credits)).catch(() => {});
+    return () => { live = false; };
+  }, [open, user]);
 
   useEffect(() => {
     if (!open) return;
@@ -88,6 +98,7 @@ export function ProfileMenu({ user, onSignOut, theme, onToggleTheme, docsUrl }) 
           <div className="profile-who">
             <strong>{name}</strong>
             {contact && <span>{contact}</span>}
+            {credits !== null && <span>{credits} credits left today</span>}
           </div>
           <button type="button" onClick={onToggleTheme}>
             <Icon name={theme === "dark" ? "sun" : "moon"} size={15} />

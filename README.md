@@ -46,10 +46,10 @@ The app opens the live web app, so it needs an internet connection. Log in with 
 
 ## 🎨 Editorial Frontend & UX (`frontend/`)
 
-Built as a lightweight, zero-extra-dependency React + Vite studio (`~62 kB` gzipped JS, `~6.4 kB` gzipped CSS) with an accessible, all-ages reading aesthetic:
+Built as a lightweight, zero-extra-dependency React + Vite studio (about 76 kB gzipped JS and 8 kB CSS; the 3D header art loads separately, about 133 kB) with an accessible, all-ages reading aesthetic:
 
 - **Dual Themes (Warm Paper & Midnight Ink):** Flash-free light/dark toggle in the top utility bar with WCAG AA contrast tokens, soft paper texture, and `prefers-reduced-motion` support.
-- **Top Utility Bar & Live Health Pill:** Pings `GET /health` on load (click to re-check) showing `API Live` with live latency readout (e.g., `API Live · 17194ms`), `Waking API…`, or `API Offline`, alongside the theme toggle and rotating 11-script tagline.
+- **Top Utility Bar & Live Health Pill:** Pings `GET /health` on load (click to re-check) showing `API Live` (latency in the tooltip), `Waking API…`, or `API Offline`, alongside the theme toggle and rotating 11-script tagline.
 - **Sticky Manuscript Desk ("Your page"):**
   - Dual input mode tabs: **Paste / Upload** and **Search a Book**
   - Quick sample chips (*Lost City of Time*, *Reason's Lamp*, *Monsoon Letters*)
@@ -155,19 +155,23 @@ INK-N-LENS/
 | Language & Docs | **Document AI** | `POST /sarvam/documents`, `GET /sarvam/documents/{job_id}` | Async PDF & scanned-document OCR to Markdown (up to 20 pages) |
 | Agents & Studio | **Voice Agents** | Frontend chains Saaras → 105B → Bulbul | Optional `VITE_VOICE_AGENT_URL` link supported |
 | Agents & Studio | **Content Studio** | `POST /sarvam/dubbing`, `GET /sarvam/dubbing/{job_id}`, `POST /sarvam/clone` | Audio/video dubbing & instant voice cloning (consent required, ≤15 s clip) |
-| Agents & Studio | **Cowork** | — | Prepares a downloadable task brief with consistent `btn-secondary` UI |
+| Agents & Studio | **Cowork** | `POST /api/cowork/run` | Sarvam 105B plan and deliverable for a goal over your page |
 
 ---
 
 ## 🔐 Sign-in & Auth Configuration
 
-Users can sign in with email or phone number and a password, or via Google OAuth. All API routes except `/health`, `/auth/*`, and `/audio/*` require an authenticated user.
+Users can sign in with email or phone number and a password, or via Google OAuth. All API routes that do work require an authenticated user; `/health`, `/auth/*`, `/audio/*`, the API docs and the signed payment webhook are public.
 
 | Variable | Purpose |
 | --- | --- |
 | `AUTH_SECRET` | Long random secret used to sign session tokens |
 | `DATABASE_URL` | PostgreSQL connection string (without it, accounts fall back to SQLite and reset on free-host redeploys) |
 | `GOOGLE_CLIENT_ID` | OAuth web client ID; register your deployment origin under **Authorized JavaScript origins** |
+
+### Free credits
+
+Story generation, book stories and narration use credits (text story 4, file story 10, narration 5, book story 6). Each account is topped up to `FREE_CREDITS` (default 100) once a day. Failed requests are refunded. Balances are kept in a local SQLite file, so they reset when a free host redeploys.
 
 > **Auth limitations:** Email addresses and phone numbers are not currently verified (no OTP or email confirmation link), and password reset is not yet implemented.
 
@@ -211,7 +215,7 @@ Copy `.env.example` to `.env` in `frontend/` and set `VITE_API_BASE_URL` to `htt
 * **Frontend (Vercel):** [ink-n-lens.vercel.app](https://ink-n-lens.vercel.app)
 * **Backend (Render):** [ink-n-lens-by-sarvam-ai.onrender.com](https://ink-n-lens-by-sarvam-ai.onrender.com) (`uvicorn main:app --host 0.0.0.0 --port $PORT`)
 * **Environment Variables:**
-* Backend: `SARVAM_API_KEY`, `CORS_ORIGINS` (comma-separated allowlist; avoid `*` with credentials enabled), `AUTH_SECRET`, `DATABASE_URL`, `GOOGLE_CLIENT_ID`
+* Backend: `SARVAM_API_KEY`, `CORS_ORIGINS` (comma-separated allowlist; avoid `*` with credentials enabled), `AUTH_SECRET`, `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `FREE_CREDITS`
 * Frontend: `VITE_API_BASE_URL`, optional `VITE_VOICE_AGENT_URL`
 
 
@@ -219,32 +223,19 @@ Copy `.env.example` to `.env` in `frontend/` and set `VITE_API_BASE_URL` to `htt
 
 ---
 
-## ✅ Smoke Test (PowerShell 5.1)
+## ✅ Tests
 
-```powershell
-$BASE = "[https://ink-n-lens-by-sarvam-ai.onrender.com](https://ink-n-lens-by-sarvam-ai.onrender.com)"
-$ErrorActionPreference = "Stop"
+```bash
+pip install -r backend/requirements.txt pytest
+pytest backend
+```
 
-# 1. Health & OpenAPI routes
-Invoke-RestMethod -Uri "$BASE/health"
-$openapi = Invoke-RestMethod -Uri "$BASE/openapi.json"
-$openapi.paths.PSObject.Properties.Name \vert{} Where-Object {$_ -like "/sarvam/*" } | Sort-Object
+The tests cover credits, refunds and audio file naming. They do not call Sarvam, so no API key is needed.
 
-# 2. Core /process (multipart)
-curl.exe -s -w "`n%{http_code}" -X POST "$BASE/process" `
-  -F "text=Short test essay on reading." `
-  -F "language=hi-IN" `
-  -F "mode=story_and_quiz"
+A quick check of a running server:
 
-# 3. Core /narrate + audio download (with explicit Bulbul speaker)
-$narratePayload = @{
-  text = "Hello from Ink n Lens."
-  language = "en-IN"
-  speaker = "shubh_en_narration"
-} | ConvertTo-Json
-$narrate = Invoke-RestMethod -Method Post -Uri "$BASE/narrate" -ContentType "application/json" -Body $narratePayload
-Invoke-WebRequest -Uri "$BASE$($narrate.audio_url)" -OutFile (Join-Path $env:TEMP "ink_n_lens_smoke.wav")
-
+```bash
+curl https://ink-n-lens-by-sarvam-ai.onrender.com/health
 ```
 
 ---

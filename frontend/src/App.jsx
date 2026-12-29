@@ -12,6 +12,7 @@ import {
   plainText,
 } from "./api.js";
 import BookAudio from "./BookAudio.jsx";
+import { SAMPLE_PAGE, SAMPLE_RESULT } from "./demoData.js";
 import { Icon } from "./icons.jsx";
 import { TOOLS } from "./tools.jsx";
 import { PanelIcon, ProfileMenu, Sidebar } from "./Shell.jsx";
@@ -417,6 +418,28 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequ
         ))}
       </div>
 
+      {isGuest && !result && (
+        <div className="note-box">
+          <Icon name="book" size={15} />
+          <span>
+            Browsing as a guest.{" "}
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => {
+                setPageWithUndo(SAMPLE_PAGE);
+                setResult(SAMPLE_RESULT);
+                setResultLang("en-IN");
+                setResultMode("story_and_quiz");
+                setResultKey((k) => k + 1);
+              }}
+            >
+              See a sample story and quiz
+            </button>
+          </span>
+        </div>
+      )}
+
       <div className="manuscript-wrap">
         <textarea
           rows={6}
@@ -535,7 +558,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequ
       {result && !task.busy && (
         <div className="story-card" key={resultKey}>
           <div className="story-meta-row">
-            <span className="model-badge">{modeLabel}</span>
+            <span className="model-badge">{result.sample ? "Sample · written by hand, not generated" : modeLabel}</span>
             <span className="model-badge">{storyWords} words · ~{storyListenMins} min listen</span>
             <span className="model-badge">{resultLang}</span>
           </div>
@@ -806,13 +829,13 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
 
   const statusLabel =
     health.state === "ok"
-      ? `API Live${health.latencyMs != null ? ` · ${health.latencyMs}ms` : ""}`
+      ? "API Live"
       : health.state === "checking"
       ? "Waking API…"
       : "API Offline";
 
   const statusTitle = health.info
-    ? `Backend v${health.info.version || "1.0"} · ${health.info.story_languages || 23} story langs · ${health.info.voice_languages || 11} voice langs — Click to re-check`
+    ? `${health.latencyMs != null ? `${health.latencyMs} ms · ` : ""}Backend v${health.info.version || "1.0"} · ${health.info.story_languages || 23} story langs · ${health.info.voice_languages || 11} voice langs — Click to re-check`
     : `Backend: ${API_BASE} — Click to re-check`;
 
   return (
@@ -911,6 +934,8 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
                   setDeskTab("page");
                 }}
                 notify={notify}
+                isGuest={isGuest}
+                onRequireAuth={onRequireAuth}
               />
             </div>
           </div>

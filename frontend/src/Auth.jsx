@@ -107,7 +107,7 @@ export default function AuthGate({
             onCloseAuth?.();
           }}
         >
-          Try Live Demo (No login)
+          Look around without signing in
         </button>
       )}
 
