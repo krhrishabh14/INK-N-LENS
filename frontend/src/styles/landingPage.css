@@ -3,14 +3,14 @@
   --mx: 50vw;
   --my: 160px;
   --spotlight-color: rgba(255, 255, 255, 0.085);
-  --card-spotlight: rgba(255, 255, 255, 0.07);
+  --card-spotlight: rgba(255, 255, 255, 0.08);
   --surface-bg: #0b0d11;
   --surface-elevated: #131720;
-  --surface-subtle: rgba(255, 255, 255, 0.03);
+  --surface-subtle: rgba(255, 255, 255, 0.04);
   --surface-border: rgba(255, 255, 255, 0.11);
   --text-primary: #f3f4f6;
   --text-muted: #9ca3af;
-  --header-bg: rgba(11, 13, 17, 0.8);
+  --header-bg: rgba(11, 13, 17, 0.82);
   --accent: #a5b4fc;
   --accent-ink: #0e1014;
   --badge-bg: rgba(165, 180, 252, 0.14);
@@ -29,18 +29,19 @@
 }
 
 :root[data-theme="light"] .inl-page,
-:root[data-theme="light"] .inl-spotlight-shell,
 [data-theme="light"] .inl-page,
+.inl-page[data-theme="light"],
+:root[data-theme="light"] .inl-spotlight-shell,
 [data-theme="light"] .inl-spotlight-shell {
-  --spotlight-color: rgba(15, 23, 42, 0.1);
-  --card-spotlight: rgba(15, 23, 42, 0.07);
+  --spotlight-color: rgba(15, 23, 42, 0.16);
+  --card-spotlight: rgba(15, 23, 42, 0.13);
   --surface-bg: #f6f7f9;
   --surface-elevated: #ffffff;
-  --surface-subtle: rgba(15, 23, 42, 0.03);
-  --surface-border: rgba(15, 23, 42, 0.12);
+  --surface-subtle: rgba(15, 23, 42, 0.04);
+  --surface-border: rgba(15, 23, 42, 0.14);
   --text-primary: #0f172a;
   --text-muted: #475569;
-  --header-bg: rgba(246, 247, 249, 0.84);
+  --header-bg: rgba(246, 247, 249, 0.86);
   --accent: #4f46e5;
   --accent-ink: #ffffff;
   --badge-bg: rgba(79, 70, 229, 0.1);
@@ -48,6 +49,7 @@
   --badge-text: #3730a3;
 }
 
+/* Sticky frosted header */
 .inl-header {
   position: sticky;
   top: 0;
@@ -148,6 +150,15 @@
   background: var(--surface-subtle);
 }
 
+.inl-btn-icon {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+}
+
 .inl-btn-primary,
 .inl-btn-primary-lg {
   background: var(--accent);
@@ -192,6 +203,7 @@
   background: var(--surface-subtle);
 }
 
+/* Main & hero */
 .inl-main {
   padding-block: 64px 88px;
 }
@@ -234,6 +246,7 @@
   gap: 12px;
 }
 
+/* Sections & spotlight cards */
 .inl-section {
   border-top: 1px solid var(--surface-border);
   padding-block: 56px;
@@ -316,6 +329,7 @@
   margin-bottom: 12px;
 }
 
+/* 23 Indian languages preview & clickable pills */
 .inl-preview-box {
   margin-top: 24px;
   padding: 24px;
@@ -324,11 +338,24 @@
   border: 1px solid var(--surface-border);
 }
 
+.inl-preview-meta {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.inl-preview-meta strong {
+  color: var(--text-primary);
+}
+
 .inl-lang-pills {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
+}
+
+.inl-lang-pills:last-child {
+  margin-bottom: 0;
 }
 
 .inl-lang-pill {
@@ -339,6 +366,13 @@
   color: var(--text-muted);
   font-size: 13px;
   cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.inl-lang-pill:hover,
+.inl-lang-pill:focus-visible {
+  color: var(--text-primary);
+  background: var(--surface-subtle);
 }
 
 .inl-lang-pill.is-active {
@@ -348,6 +382,7 @@
   font-weight: 600;
 }
 
+/* Sarvam AI 11-tool grid */
 .inl-tools {
   border-top: 1px solid var(--surface-border);
   padding-top: 56px;
@@ -391,6 +426,18 @@
   border-color: var(--badge-border);
 }
 
+.inl-page:not([data-theme="light"]) .inl-card:hover,
+.inl-page:not([data-theme="light"]) .inl-tool-card:hover {
+  box-shadow: 0 14px 32px rgba(255, 255, 255, 0.05);
+}
+
+[data-theme="light"] .inl-card:hover,
+[data-theme="light"] .inl-tool-card:hover,
+.inl-page[data-theme="light"] .inl-card:hover,
+.inl-page[data-theme="light"] .inl-tool-card:hover {
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.12);
+}
+
 .inl-tool-name {
   font-size: 15px;
   font-weight: 600;
@@ -404,6 +451,7 @@
   line-height: 1.45;
 }
 
+/* Bottom CTA & footer */
 .inl-cta-band {
   margin-top: 64px;
   padding: 32px;
@@ -454,7 +502,8 @@
   .inl-card,
   .inl-tool-card,
   .inl-btn-primary,
-  .inl-btn-primary-lg {
+  .inl-btn-primary-lg,
+  .inl-lang-pill {
     transition: none;
   }
 }
