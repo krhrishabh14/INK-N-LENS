@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  startTransition,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Scene3D from "./Scene3D.jsx";
 import {
   API_BASE,
@@ -11,12 +20,11 @@ import {
   saveStorage,
   plainText,
 } from "./api.js";
-import BookAudio from "./BookAudio.jsx";
-import Plans from "./Plans.jsx";
 import { SAMPLE_PAGE, SAMPLE_RESULT } from "./demoData.js";
 import { Icon } from "./icons.jsx";
 import { TOOLS } from "./tools.jsx";
 import { PanelIcon, ProfileMenu, SARVAM_PRODUCT_DETAILS, Sidebar } from "./Shell.jsx";
+import LandingRoute from "./pages/LandingRoute.jsx";
 import {
   CopyButton,
   Mp3Button,
@@ -36,6 +44,9 @@ import {
   Toast,
 } from "./ui.jsx";
 
+const BookAudio = lazy(() => import("./BookAudio.jsx"));
+const Plans = lazy(() => import("./Plans.jsx"));
+
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const MAX_UNDO_HISTORY = 10;
 const SIDEBAR_BREAKPOINT = 960;
@@ -47,6 +58,7 @@ const THEME_STORAGE_KEY = "ink-n-lens-theme";
 
 const STORY_MODE_LABELS = Object.fromEntries(STORY_MODES);
 const TOOL_IDS = new Set(TOOLS.map(([id]) => id));
+const VALID_VIEWS = new Set(["landing", "home", "desk", "plans", ...TOOL_IDS]);
 
 const SAMPLES = [
   {
@@ -102,10 +114,13 @@ function useLatestTask() {
   const [error, setError] = useState("");
   const controllerRef = useRef(null);
 
-  useEffect(() => () => {
-    controllerRef.current?.abort();
-    controllerRef.current = null;
-  }, []);
+  useEffect(
+    () => () => {
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+    },
+    []
+  );
 
   const cancel = useCallback(() => {
     controllerRef.current?.abort();
@@ -222,7 +237,9 @@ function NarrationPlayer({ url, filename }) {
           if (!e.currentTarget.ended && !e.currentTarget.error) setAudioState("ready");
         }}
         onEnded={() => setAudioState("finished")}
-        onError={(e) => setAudioState(e.currentTarget.error?.code === 3 ? "decode-error" : "media-error")}
+        onError={(e) =>
+          setAudioState(e.currentTarget.error?.code === 3 ? "decode-error" : "media-error")
+        }
       />
       <Mp3Button key={url} src={url} filename={filename} />
       <span className="note" role="status" aria-live="polite">
@@ -252,7 +269,9 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequ
   const [speaker, setSpeaker] = useState(() => defaultVoiceFor("en-IN"));
   const [pace, setPace] = useState(1.0);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const [recent, setRecent] = useState(() => uniqueRecentStories(loadStorage(RECENT_STORAGE_KEY, [])));
+  const [recent, setRecent] = useState(() =>
+    uniqueRecentStories(loadStorage(RECENT_STORAGE_KEY, []))
+  );
 
   const task = useLatestTask();
   const narrateTask = useLatestTask();
@@ -263,9 +282,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequ
       setFileError("");
       return;
     }
-    if (isGuest && onRequireAuth?.("upload files")) {
-      return;
-    }
+    if (isGuest && onRequireAuth?.("upload files")) return;
     if (nextFile.size > MAX_UPLOAD_BYTES) {
       setFileError(`${nextFile.name} exceeds the 25 MB upload limit. Choose a smaller file.`);
       return;
@@ -287,7 +304,11 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequ
 
   const voiceDrawerOpen = voiceOpen && hasVoiceSupport(resultLang);
   const paragraphs = useMemo(
-    () => plainText(result?.story).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
+    () =>
+      plainText(result?.story)
+        .split(/\n\s*\n/)
+        .map((p) => p.trim())
+        .filter(Boolean),
     [result?.story]
   );
   const hasLatinDropCap = /^[A-Za-z]/.test(paragraphs[0] || "");
@@ -658,7 +679,6 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequ
 
           <ErrorAlert message={narrateTask.error} onDismiss={narrateTask.clearError} />
           <NarrationPlayer key={narrationUrl} url={narrationUrl} filename="ink-n-lens-narration.mp3" />
-
           <Quiz key={resultKey} quiz={result.quiz} />
         </div>
       )}
@@ -697,91 +717,15 @@ function RotatingWord() {
   );
 }
 
-function LandingPage({ onEnterHome, onOpenDesk, onOpenPlans, onSelectTool }) {
-  return (
-    <div className="landing-shell">
-      <header className="landing-nav">
-        <div className="brand">
-          <Scene3D />
-          <div>
-            <strong>Ink <em>n</em> Lens</strong>
-            <p className="note">Stories Reimagined</p>
-          </div>
-        </div>
-        <div className="row">
-          <button type="button" className="btn-secondary" onClick={onOpenPlans}>
-            Pricing
-          </button>
-          <button type="button" className="run" onClick={onEnterHome}>
-            Launch Studio
-          </button>
-        </div>
-      </header>
-
-      <section className="sheet landing-hero">
-        <span className="model-badge">Sarvam Year-End Hackathon 2026</span>
-        <h1>Read, translate, and hear any story in Indian languages.</h1>
-        <p className="hero-sub">
-          Ink n Lens turns essays, PDFs, books, and raw notes into guided stories, active-recall quizzes,
-          natural voice narration, and multi-model Sarvam AI workflows.
-        </p>
-        <div className="row">
-          <button type="button" className="run" onClick={onOpenDesk}>
-            Start in Story desk
-          </button>
-          <button type="button" className="btn-secondary" onClick={onEnterHome}>
-            Explore all 11 Sarvam tools
-          </button>
-        </div>
-      </section>
-
-      <section className="landing-grid" aria-label="Why Ink n Lens exists">
-        <article className="sheet">
-          <h3>What it is</h3>
-          <p className="note">
-            A single manuscript workspace where your text stays in sync across chat, translation,
-            OCR, speech-to-text, text-to-speech, and agent planning.
-          </p>
-        </article>
-        <article className="sheet">
-          <h3>Why we built it</h3>
-          <p className="note">
-            Most reading tools assume English-first workflows. Ink n Lens is built around Indic
-            languages, scripts, and voices so learners can study in the language they think in.
-          </p>
-        </article>
-        <article className="sheet">
-          <h3>How it helps you</h3>
-          <p className="note">
-            Upload a PDF or paste a chapter, generate a quiz to test retention, listen with Bulbul,
-            or run structured deliverables with Cowork.
-          </p>
-        </article>
-      </section>
-
-      <section className="sheet sarvam-catalog" aria-label="Powered by Sarvam AI">
-        <div className="panel-head">
-          <div>
-            <h2>Powered by Sarvam AI</h2>
-            <p className="note">Click any product to open its dedicated tool inside the studio.</p>
-          </div>
-        </div>
-        <div className="sarvam-catalog-grid">
-          {SARVAM_ALL_PRODUCTS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="sarvam-catalog-item"
-              onClick={() => onSelectTool(item.id)}
-            >
-              <strong>{item.name}</strong>
-              <p className="note">{item.detail}</p>
-            </button>
-          ))}
-        </div>
-      </section>
-    </div>
-  );
+function parseViewFromLocation() {
+  if (typeof window === "undefined") return "landing";
+  const param = new URLSearchParams(window.location.search).get("view");
+  if (param && VALID_VIEWS.has(param)) return param;
+  const path = window.location.pathname.replace(/^\/+|\/+$/g, "");
+  if (!path) return "landing";
+  if (path === "studio") return "home";
+  if (path === "pricing") return "plans";
+  return VALID_VIEWS.has(path) ? path : "landing";
 }
 
 export default function App({ user, onSignOut, isGuest = false, onRequireAuth }) {
@@ -790,9 +734,13 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
     return typeof saved === "string" && saved.length > 0 ? saved : SAMPLES[0].text;
   });
   const [history, setHistory] = useState([]);
-  const [view, setView] = useState("landing");
+  const [view, setView] = useState(parseViewFromLocation);
+  const [visitedTools, setVisitedTools] = useState(() => {
+    const initial = parseViewFromLocation();
+    return TOOL_IDS.has(initial) ? new Set([initial]) : new Set();
+  });
   const [sideOpen, setSideOpen] = useState(
-    () => window.innerWidth > SIDEBAR_BREAKPOINT && loadStorage(SIDEBAR_STORAGE_KEY, true)
+    () => typeof window !== "undefined" && window.innerWidth > SIDEBAR_BREAKPOINT && loadStorage(SIDEBAR_STORAGE_KEY, true)
   );
   const [deskTab, setDeskTab] = useState("page");
   const [toast, setToast] = useState("");
@@ -820,9 +768,18 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
     const onKey = (e) => {
       if (e.key === "Escape") setToast("");
     };
+    const onPopState = () => {
+      const next = parseViewFromLocation();
+      setView(next);
+      if (TOOL_IDS.has(next)) {
+        setVisitedTools((prev) => (prev.has(next) ? prev : new Set(prev).add(next)));
+      }
+    };
     window.addEventListener("keydown", onKey);
+    window.addEventListener("popstate", onPopState);
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("popstate", onPopState);
       clearTimeout(toastTimer.current);
       clearTimeout(themeFadeTimer.current);
       healthController.current?.abort();
@@ -897,28 +854,37 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
     }
   }, []);
 
+  // Defer initial health probe slightly so it doesn't compete with first paint or INP.
   useEffect(() => {
-    probe();
+    const timer = setTimeout(probe, 250);
+    return () => clearTimeout(timer);
   }, [probe]);
 
   const selectView = useCallback((nextId) => {
-    const resolved =
-      nextId === "landing" ||
-      nextId === "home" ||
-      nextId === "desk" ||
-      nextId === "plans" ||
-      TOOL_IDS.has(nextId)
-        ? nextId
-        : "landing";
-    setView(resolved);
-    if (window.innerWidth <= SIDEBAR_BREAKPOINT) setSideOpen(false);
-    window.scrollTo({ top: 0 });
+    const resolved = VALID_VIEWS.has(nextId) ? nextId : "landing";
+
+    startTransition(() => {
+      setView(resolved);
+      if (TOOL_IDS.has(resolved)) {
+        setVisitedTools((prev) => (prev.has(resolved) ? prev : new Set(prev).add(resolved)));
+      }
+      if (typeof window !== "undefined") {
+        const nextUrl = resolved === "landing" ? "/" : `/?view=${encodeURIComponent(resolved)}`;
+        if (window.location.pathname + window.location.search !== nextUrl) {
+          window.history.pushState({ view: resolved }, "", nextUrl);
+        }
+        if (window.innerWidth <= SIDEBAR_BREAKPOINT) setSideOpen(false);
+        window.scrollTo({ top: 0 });
+      }
+    });
   }, []);
 
   const toggleSide = useCallback(() => {
     setSideOpen((prev) => {
       const next = !prev;
-      if (window.innerWidth > SIDEBAR_BREAKPOINT) saveStorage(SIDEBAR_STORAGE_KEY, next);
+      if (typeof window !== "undefined" && window.innerWidth > SIDEBAR_BREAKPOINT) {
+        saveStorage(SIDEBAR_STORAGE_KEY, next);
+      }
       return next;
     });
   }, []);
@@ -945,11 +911,20 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
   if (view === "landing") {
     return (
       <>
-        <LandingPage
-          onEnterHome={() => selectView("home")}
-          onOpenDesk={() => selectView("desk")}
-          onOpenPlans={() => selectView("plans")}
-          onSelectTool={(toolId) => selectView(toolId)}
+        <LandingRoute
+          onNavigate={(path) => {
+            if (path === "/studio") selectView("home");
+            else if (path === "/pricing") selectView("plans");
+            else selectView("landing");
+          }}
+          onLaunchStudio={() => selectView("home")}
+          onOpenTool={(toolNameOrId) => {
+            const matched = TOOLS.find(
+              ([id, name]) => id === toolNameOrId || name === toolNameOrId
+            );
+            selectView(matched ? matched[0] : "home");
+          }}
+          onOpenPricing={() => selectView("plans")}
         />
         <Toast message={toast} />
       </>
@@ -1002,8 +977,8 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
           <section className="sheet sarvam-catalog" aria-label="Build with Sarvam — All Products">
             <div className="panel-head">
               <div>
-                <h2>Build with Sarvam</h2>
-                <p className="note">Every project needs at least one Sarvam AI product. Mix a few for more points.</p>
+                <h2>Studio workspace</h2>
+                <p className="note">Choose a Sarvam AI workflow or open Story desk to start from a manuscript.</p>
               </div>
             </div>
             <div className="sarvam-catalog-grid">
@@ -1071,31 +1046,41 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
               role="tabpanel"
               aria-labelledby="reader-mode-tab-book"
             >
-              <BookAudio
-                onSendToPage={(text) => {
-                  sendToPage(text);
-                  setDeskTab("page");
-                }}
-                notify={notify}
-                isGuest={isGuest}
-                onRequireAuth={onRequireAuth}
-              />
+              {deskTab === "book" && (
+                <Suspense fallback={<div className="note">Loading book search…</div>}>
+                  <BookAudio
+                    onSendToPage={(text) => {
+                      sendToPage(text);
+                      setDeskTab("page");
+                    }}
+                    notify={notify}
+                    isGuest={isGuest}
+                    onRequireAuth={onRequireAuth}
+                  />
+                </Suspense>
+              )}
             </div>
           </div>
         </section>
 
         <section className="sheet" hidden={view !== "plans"}>
-          <Plans active={view === "plans"} user={user} onRequireAuth={onRequireAuth} notify={notify} />
+          {view === "plans" && (
+            <Suspense fallback={<div className="note">Loading plans…</div>}>
+              <Plans active={view === "plans"} user={user} onRequireAuth={onRequireAuth} notify={notify} />
+            </Suspense>
+          )}
         </section>
 
         <div className="panel-stage">
           {TOOLS.map(([id, name, blurb, iconName, color, Tool, , badge]) => {
+            const isActive = view === id;
+            const shouldMount = isActive || visitedTools.has(id);
             const product = SARVAM_PRODUCT_DETAILS?.[id];
             return (
               <section
                 key={id}
-                className={`panel sheet ${view === id ? "is-active" : "is-inactive"}`}
-                aria-hidden={view !== id}
+                className={`panel sheet ${isActive ? "is-active" : "is-inactive"}`}
+                aria-hidden={!isActive}
                 style={{ "--c": color }}
               >
                 <div className="panel-head">
@@ -1111,7 +1096,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
                   <span className="model-badge">{badge}</span>
                 </div>
                 <div className="grid">
-                  <Tool page={page} setPage={sendToPage} notify={notify} />
+                  {shouldMount && <Tool page={page} setPage={sendToPage} notify={notify} />}
                 </div>
                 {product && (
                   <div className="sarvam-tool-meta" aria-label="Sarvam product details">
@@ -1127,7 +1112,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
         <footer>
           <span>Made with Sarvam AI</span>
           <span className="sep">·</span>
-          <span>Sarvam Year-End Hackathon 2026</span>
+          <span>Ink n Lens</span>
         </footer>
 
         <Toast message={toast} />
