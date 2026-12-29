@@ -16,7 +16,7 @@ import Plans from "./Plans.jsx";
 import { SAMPLE_PAGE, SAMPLE_RESULT } from "./demoData.js";
 import { Icon } from "./icons.jsx";
 import { TOOLS } from "./tools.jsx";
-import { PanelIcon, ProfileMenu, Sidebar } from "./Shell.jsx";
+import { PanelIcon, ProfileMenu, SARVAM_PRODUCT_DETAILS, Sidebar } from "./Shell.jsx";
 import {
   CopyButton,
   Mp3Button,
@@ -74,6 +74,64 @@ const ROTATING_LANGUAGES = [
   ["മലയാളം", "ml"],
   ["ਪੰਜਾਬੀ", "pa"],
   ["ଓଡ଼ିଆ", "or"],
+];
+
+const SARVAM_ALL_PRODUCTS = [
+  {
+    id: "sarvam-105b",
+    name: "Sarvam 105B",
+    detail: "Sarvam's own LLM for chat, reasoning and tool calling, built for India.",
+  },
+  {
+    id: "token-factory",
+    name: "Token Factory",
+    detail: "Open-weight LLMs (GLM, Gemma, DeepSeek, Kimi, Qwen) on one OpenAI-compatible API.",
+  },
+  {
+    id: "sarvam-prism",
+    name: "Sarvam Prism",
+    detail: "Decisions API: yes/no, choice and score answers with a probability for each option.",
+  },
+  {
+    id: "saaras",
+    name: "Saaras",
+    detail: "Speech-to-text and speech translation in Indian languages.",
+  },
+  {
+    id: "bulbul",
+    name: "Bulbul",
+    detail: "Natural text-to-speech in Indian languages.",
+  },
+  {
+    id: "dictate",
+    name: "Dictate",
+    detail: "Dictation: speech to clean text, live or from long recordings.",
+  },
+  {
+    id: "mayura-translate",
+    name: "Mayura / Sarvam Translate",
+    detail: "Translate, transliterate and detect Indian languages.",
+  },
+  {
+    id: "document-ai",
+    name: "Document AI",
+    detail: "Parse, extract and translate documents with Sarvam Vision.",
+  },
+  {
+    id: "voice-agents",
+    name: "Voice Agents",
+    detail: "Build, deploy and monitor voice agents.",
+  },
+  {
+    id: "content-studio",
+    name: "Content Studio",
+    detail: "Dubbing and instant voice cloning.",
+  },
+  {
+    id: "cowork",
+    name: "Cowork",
+    detail: "Build and deploy AI agents for real work.",
+  },
 ];
 
 function uniqueRecentStories(entries) {
@@ -946,31 +1004,60 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
         </section>
 
         <div className="panel-stage">
-          {TOOLS.map(([id, name, blurb, iconName, color, Tool, , badge]) => (
-            <section
-              key={id}
-              className={`panel sheet ${view === id ? "is-active" : "is-inactive"}`}
-              aria-hidden={view !== id}
-              style={{ "--c": color }}
-            >
-              <div className="panel-head">
-                <div className="section-title-group">
-                  <span className="badge-icon" style={{ "--c": color }}>
-                    <Icon name={iconName} size={18} />
-                  </span>
-                  <div>
-                    <h2>{name}</h2>
-                    <p className="note">{blurb}</p>
+          {TOOLS.map(([id, name, blurb, iconName, color, Tool, , badge]) => {
+            const product = SARVAM_PRODUCT_DETAILS?.[id];
+            return (
+              <section
+                key={id}
+                className={`panel sheet ${view === id ? "is-active" : "is-inactive"}`}
+                aria-hidden={view !== id}
+                style={{ "--c": color }}
+              >
+                <div className="panel-head">
+                  <div className="section-title-group">
+                    <span className="badge-icon" style={{ "--c": color }}>
+                      <Icon name={iconName} size={18} />
+                    </span>
+                    <div>
+                      <h2>{name}</h2>
+                      <p className="note">{blurb}</p>
+                    </div>
                   </div>
+                  <span className="model-badge">{badge}</span>
                 </div>
-                <span className="model-badge">{badge}</span>
-              </div>
-              <div className="grid">
-                <Tool page={page} setPage={sendToPage} notify={notify} />
-              </div>
-            </section>
-          ))}
+                <div className="grid">
+                  <Tool page={page} setPage={sendToPage} notify={notify} />
+                </div>
+                {product && (
+                  <div className="sarvam-tool-meta" aria-label="Sarvam product details">
+                    <strong>Sarvam Product · {product.name}</strong>
+                    <p className="note">{product.detail}</p>
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
+
+        <section className="sheet sarvam-catalog" aria-label="Build with Sarvam — All Products">
+          <div className="panel-head">
+            <div>
+              <h3>Build with Sarvam — All Products</h3>
+              <p className="note">Every project needs at least one Sarvam AI product. Mix a few for more points.</p>
+            </div>
+          </div>
+          <div className="sarvam-catalog-grid">
+            {SARVAM_ALL_PRODUCTS.map((item) => (
+              <div
+                className={`sarvam-catalog-item ${view === item.id ? "is-active" : ""}`}
+                key={item.id}
+              >
+                <strong>{item.name}</strong>
+                <p className="note">{item.detail}</p>
+              </div>
+            ))}
+          </div>
+        </section>
 
         <footer>
           <span>Made with Sarvam AI</span>
