@@ -3,6 +3,7 @@ import { API_BASE, api, countWords, downloadText, loadStorage, saveStorage, plai
 import { Icon } from "./icons.jsx";
 import {
   CopyButton,
+  Mp3Button,
   defaultVoiceFor,
   ErrorAlert,
   getVoicesFor,
@@ -210,10 +211,7 @@ function BookAudioPlayer({ url, autoPlay, filename }) {
         onEnded={() => setAudioState("finished")}
         onError={onMediaError}
       />
-      <a className="chip" href={url} download={filename}>
-        <Icon name="download" size={14} />
-        <span>Audio</span>
-      </a>
+      <Mp3Button key={url} src={url} filename={filename} />
       <span className="note" role="status" aria-live="polite">{stateMessages[audioState]}</span>
       {canRetry && (
         <button type="button" className="chip" onClick={retryPlayback}>
@@ -729,7 +727,7 @@ export default function BookAudio({ onSendToPage, notify, isGuest, onRequireAuth
           <BookAudioPlayer
             url={audioUrl}
             autoPlay={autoPlayAudio}
-            filename={`${(storyData.title || "book").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-audio-story.wav`}
+            filename={`${(storyData.title || "book").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-audio-story.mp3`}
           />
 
           <div className="action-strip">

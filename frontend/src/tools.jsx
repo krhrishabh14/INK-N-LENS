@@ -375,7 +375,7 @@ function Bulbul({ page, notify }) {
         Read my page aloud
       </Run>
       {step >= 0 && <StepTracker steps={["Detect language", "Translate", "Synthesize voice"]} current={step} />}
-      <Player b64={audio} filename={`ink-n-lens-${language}.wav`} />
+      <Player b64={audio} filename={`ink-n-lens-${language}.mp3`} />
       <Output text={spoken} notify={notify} filename="ink-n-lens-spoken-text.txt" />
     </>
   );
@@ -593,7 +593,7 @@ function VoiceAgent({ page }) {
         Send my question
       </Run>
       {step >= 0 && <StepTracker steps={["1. Saaras (STT)", "2. Sarvam 105B", "3. Bulbul (TTS)"]} current={step} />}
-      <Player b64={audio} filename="ink-n-lens-reply.wav" />
+      <Player b64={audio} filename="ink-n-lens-reply.mp3" />
     </>
   );
 }
@@ -710,7 +710,7 @@ function ContentStudio({ page }) {
             Clone voice &amp; read page
           </Run>
           {cloneStep >= 0 && <StepTracker steps={["Detect", "Translate (700 chars)", "Clone & speak"]} current={cloneStep} />}
-          <Player b64={audio} filename="ink-n-lens-cloned.wav" />
+          <Player b64={audio} filename="ink-n-lens-cloned.mp3" />
         </>
       )}
       </div>

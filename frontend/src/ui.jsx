@@ -407,16 +407,39 @@ export const Output = ({ text, onUse, notify, filename = "ink-n-lens-output.txt"
   );
 };
 
-export const Player = ({ b64, url, filename = "ink-n-lens-audio.wav", autoPlay = true, title = "Generated audio" }) => {
+/** Saves audio as MP3. The encoder is only downloaded when first used. */
+export function Mp3Button({ src, filename }) {
+  const [state, setState] = useState("idle");
+  const save = async () => {
+    setState("busy");
+    try {
+      const { toMp3 } = await import("./mp3.js");
+      const url = URL.createObjectURL(await toMp3(src));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setState("idle");
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <button type="button" className="chip" disabled={state === "busy"} onClick={save}>
+      <Icon name="download" size={14} />
+      <span>{state === "busy" ? "Converting…" : state === "failed" ? "Failed, retry" : "MP3"}</span>
+    </button>
+  );
+}
+
+export const Player = ({ b64, url, filename = "ink-n-lens-audio.mp3", autoPlay = true, title = "Generated audio" }) => {
   const src = b64 ? `data:audio/wav;base64,${b64}` : url;
   if (!src) return null;
   return (
     <div className="player-card wide">
       <audio controls autoPlay={autoPlay} src={src} aria-label={title} title={title} />
-      <a className="chip" href={src} download={filename}>
-        <Icon name="download" size={14} />
-        <span>Audio</span>
-      </a>
+      <Mp3Button key={src} src={src} filename={filename} />
     </div>
   );
 };

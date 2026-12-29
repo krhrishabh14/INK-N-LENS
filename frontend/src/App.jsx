@@ -19,6 +19,7 @@ import { TOOLS } from "./tools.jsx";
 import { PanelIcon, ProfileMenu, Sidebar } from "./Shell.jsx";
 import {
   CopyButton,
+  Mp3Button,
   defaultVoiceFor,
   DropZone,
   ErrorAlert,
@@ -216,10 +217,7 @@ function NarrationPlayer({ url, filename }) {
         onEnded={() => setAudioState("finished")}
         onError={(e) => setAudioState(e.currentTarget.error?.code === 3 ? "decode-error" : "media-error")}
       />
-      <a className="chip" href={url} download={filename}>
-        <Icon name="download" size={14} />
-        <span>Audio</span>
-      </a>
+      <Mp3Button key={url} src={url} filename={filename} />
       <span className="note" role="status" aria-live="polite">
         {messages[audioState]}
       </span>
@@ -652,7 +650,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequ
           </div>
 
           <ErrorAlert message={narrateTask.error} onDismiss={narrateTask.clearError} />
-          <NarrationPlayer key={narrationUrl} url={narrationUrl} filename="ink-n-lens-narration.wav" />
+          <NarrationPlayer key={narrationUrl} url={narrationUrl} filename="ink-n-lens-narration.mp3" />
 
           <Quiz key={resultKey} quiz={result.quiz} />
         </div>
