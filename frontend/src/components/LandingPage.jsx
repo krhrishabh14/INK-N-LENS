@@ -22,57 +22,170 @@ const WORKFLOW_STEPS = [
 ];
 
 const INDIAN_LANGUAGES_23 = [
-  "Assamese",
-  "Bengali",
-  "Bodo",
-  "Dogri",
-  "English (India)",
-  "Gujarati",
-  "Hindi",
-  "Kannada",
-  "Kashmiri",
-  "Konkani",
-  "Maithili",
-  "Malayalam",
-  "Manipuri (Meitei)",
-  "Marathi",
-  "Nepali",
-  "Odia",
-  "Punjabi",
-  "Sanskrit",
-  "Santali",
-  "Sindhi",
-  "Tamil",
-  "Telugu",
-  "Urdu",
-];
-
-const LANGUAGE_PREVIEWS = [
   {
-    code: "en",
-    label: "English",
+    name: "Assamese",
+    code: "as",
+    voice: false,
     sample:
-      "Every monsoon, the old library on the coast opens its windows to the sea breeze and turns raw notes into guided chapters.",
+      "প্ৰতি বাৰিষাতে উপকূলৰ পুৰণি পুথিভঁৰালটোৱে খিৰিকী খুলি দিয়ে আৰু সাধাৰণ টোকাবোৰক গল্পলৈ সলায়।",
   },
   {
-    code: "hi",
-    label: "हिन्दी",
-    sample:
-      "हर मानसून में तट के किनारे का पुराना पुस्तकालय समुद्री हवा के लिए खिड़कियाँ खोल देता है और नोट्स को कहानियों में बदलता है।",
-  },
-  {
+    name: "Bengali",
     code: "bn",
-    label: "বাংলা",
+    voice: true,
     sample:
       "প্রতি বর্ষায় উপকূলের পুরনো পাঠাগার সমুদ্রের হাওয়ায় জানালা খুলে দেয় এবং সাধারণ নোটকে গল্পে রূপান্তর করে।",
   },
   {
-    code: "ta",
-    label: "தமிழ்",
+    name: "Bodo",
+    code: "brx",
+    voice: false,
+    sample:
+      "अखाफोरनि समाव दैमा सेरनि गोलाव बायदि बिजाब बाख्रिया उइदुफोरखौ खेवनानै लिरनायफोरखौ बाथ्रायाव सोलायो।",
+  },
+  {
+    name: "Dogri",
+    code: "doi",
+    voice: false,
+    sample:
+      "हर बरसात च कंडै आह्‌ला पुराना पुस्तकालय हवा लेई खिड़कियां खोली दिंदा ऐ ते नोटें गी कहानियें च बदली दिंदा ऐ।",
+  },
+  {
+    name: "English (India)",
+    code: "en-IN",
+    voice: true,
+    sample:
+      "Every monsoon, the old library on the coast opens its windows to the sea breeze and turns raw notes into guided chapters.",
+  },
+  {
+    name: "Gujarati",
+    code: "gu",
+    voice: true,
+    sample:
+      "દર ચોમાસામાં દરિયાકાંઠાનું જૂનું પુસ્તકાલય પવન માટે બારીઓ ખોલે છે અને કાચી નોંધોને વાર્તાઓમાં ફેરવે છે.",
+  },
+  {
+    name: "Hindi",
+    code: "hi-IN",
+    voice: true,
+    sample:
+      "हर मानसून में तट के किनारे का पुराना पुस्तकालय समुद्री हवा के लिए खिड़कियाँ खोल देता है और नोट्स को कहानियों में बदलता है।",
+  },
+  {
+    name: "Kannada",
+    code: "kn-IN",
+    voice: true,
+    sample:
+      "ಪ್ರತಿ ಮುಂಗಾರಿನಲ್ಲಿ ಕರಾವಳಿಯ ಹಳೆಯ ಗ್ರಂಥಾಲಯವು ಕಿಟಕಿಗಳನ್ನು ತೆರೆದು ಟಿಪ್ಪಣಿಗಳನ್ನು ಕಥೆಗಳಾಗಿ ಬದಲಾಯಿಸುತ್ತದೆ.",
+  },
+  {
+    name: "Kashmiri",
+    code: "ks",
+    voice: false,
+    sample:
+      "ہر برساتس منز چھِ سمندٕر بٔٹھِچ پُرٲنؠ لائبریری دَرِ کھۄلان تہٕ نوٹ چھِ دٔسؠن منز بدلاوان۔",
+  },
+  {
+    name: "Konkani",
+    code: "kok",
+    voice: false,
+    sample:
+      "दर पावसाळ्यांत दर्यादेगेचें पोरणें वाचनालय वाऱ्याक जनेलां उगडटा आनी टिपणां काणयांनी बदलता.",
+  },
+  {
+    name: "Maithili",
+    code: "mai",
+    voice: false,
+    sample:
+      "प्रत्येक बरखा मे तट केर पुरान पुस्तकालय हवा लेल खिड़की खोलि दैत अछि आ नोट्स केँ कथा मे बदलि दैत अछि।",
+  },
+  {
+    name: "Malayalam",
+    code: "ml-IN",
+    voice: true,
+    sample:
+      "ഓരോ മൺസൂണിലും തീരത്തെ പഴയ ലൈബ്രറി കാറ്റിനായി ജനലുകൾ തുറന്ന് കുറിപ്പുകളെ അധ്യായങ്ങളാക്കി മാറ്റുന്നു.",
+  },
+  {
+    name: "Manipuri (Meitei)",
+    code: "mni",
+    voice: false,
+    sample:
+      "ꯅꯣꯡꯊꯛ ꯈꯨꯗꯤꯡꯒꯤ ꯇꯣꯔꯕꯥꯟꯒꯤ ꯑꯔꯤꯕꯥ ꯂꯥꯏꯕ꯭ꯔꯦꯔꯤꯅꯥ ꯅꯨꯡꯁꯤꯠꯇꯥ ꯐꯤꯗꯨꯞ ꯍꯥꯡꯗꯣꯛꯇꯨꯅꯥ ꯏꯔꯝꯕꯁꯤꯡ ꯋꯥꯔꯤ ꯑꯣꯏꯍꯜꯂꯤ।",
+  },
+  {
+    name: "Marathi",
+    code: "mr-IN",
+    voice: true,
+    sample:
+      "प्रत्येक पावसाळ्यात किनाऱ्यावरील जुने ग्रंथालय वाऱ्यासाठी खिडक्या उघडते आणि नोंदींचे अध्याय बनवते.",
+  },
+  {
+    name: "Nepali",
+    code: "ne",
+    voice: false,
+    sample:
+      "हरेक मनसुनमा किनारको पुरानो पुस्तकालयले हावाका लागि झ्याल खोल्छ र टिपोटहरूलाई कथामा बदल्छ।",
+  },
+  {
+    name: "Odia",
+    code: "od-IN",
+    voice: true,
+    sample:
+      "ପ୍ରତି ବର୍ଷାରେ ଉପକୂଳର ପୁରୁଣା ପାଠାଗାର ପବନ ପାଇଁ ଝରକା ଖୋଲିଦିଏ ଏବଂ ନୋଟ୍‌ଗୁଡ଼ିକୁ ଗଳ୍ପରେ ବଦଳାଇଦିଏ।",
+  },
+  {
+    name: "Punjabi",
+    code: "pa-IN",
+    voice: true,
+    sample:
+      "ਹਰ ਮੌਨਸੂਨ ਵਿੱਚ ਕੰਢੇ ਦੀ ਪੁਰਾਣੀ ਲਾਇਬ੍ਰੇਰੀ ਹਵਾ ਲਈ ਖਿੜਕੀਆਂ ਖੋਲ੍ਹਦੀ ਹੈ ਅਤੇ ਨੋਟਸ ਨੂੰ ਕਹਾਣੀਆਂ ਵਿੱਚ ਬਦਲਦੀ ਹੈ।",
+  },
+  {
+    name: "Sanskrit",
+    code: "sa",
+    voice: false,
+    sample:
+      "प्रतिवर्षा तटे स्थितं पुरातनं पुस्तकालयं वातायनानि उद्घाट्य टिप्पण्यानि कथासु परिवर्तयति।",
+  },
+  {
+    name: "Santali",
+    code: "sat",
+    voice: false,
+    sample:
+      "ᱡᱟᱦᱟᱱ ᱡᱟᱹᱯᱩᱫ ᱨᱮ ᱫᱚᱨᱭᱟ ᱟᱲᱮ ᱨᱮᱱᱟᱜ ᱢᱟᱨᱮ ᱯᱩᱛᱷᱤ ᱚᱲᱟᱜ ᱫᱚ ᱦᱚᱭ ᱞᱟᱹᱜᱤᱫ ᱡᱷᱚᱨᱠᱟ ᱡᱷᱤᱡ ᱠᱟᱛᱮ ᱱᱚᱴ ᱠᱚ ᱠᱟᱹᱦᱱᱤ ᱨᱮ ᱵᱚᱫᱚᱞᱟ᱾",
+  },
+  {
+    name: "Sindhi",
+    code: "sd",
+    voice: false,
+    sample:
+      "هر برسات ۾ ڪناري واري پراڻي لائبريري هوا لاءِ دريون کولي ٿي ۽ نوٽن کي ڪهاڻين ۾ بدلائي ٿي.",
+  },
+  {
+    name: "Tamil",
+    code: "ta-IN",
+    voice: true,
     sample:
       "ஒவ்வொரு மழைக்காலத்திலும் கடற்கரை நூலகம் காற்றுக்கு ஜன்னல்களைத் திறந்து குறிப்புகளை வழிகாட்டப்பட்ட அத்தியாயங்களாக மாற்றுகிறது.",
   },
+  {
+    name: "Telugu",
+    code: "te-IN",
+    voice: true,
+    sample:
+      "ప్రతి వర్షాకాలంలో తీరంలోని పాత గ్రంథాలయం గాలి కోసం కిటికీలు తెరిచి నోట్స్‌ను కథలుగా మారుస్తుంది.",
+  },
+  {
+    name: "Urdu",
+    code: "ur",
+    voice: false,
+    sample:
+      "ہر مانسون میں ساحل کی پرانی لائبریری ہوا کے لیے کھڑکیاں کھول دیتی ہے اور نوٹس کو کہانیوں میں بدل دیتی ہے۔",
+  },
 ];
+
+const QUICK_PREVIEW_CODES = ["en-IN", "hi-IN", "bn", "ta-IN"];
 
 export default function LandingPage({
   onLaunchStudio,
@@ -82,9 +195,13 @@ export default function LandingPage({
   onToggleTheme,
 }) {
   const shellRef = useRef(null);
-  const [activeLang, setActiveLang] = useState(LANGUAGE_PREVIEWS[0]);
+  const [selectedLang, setSelectedLang] = useState(INDIAN_LANGUAGES_23[4]);
 
   useCursorSpotlight(shellRef);
+
+  const quickTabs = INDIAN_LANGUAGES_23.filter((lang) =>
+    QUICK_PREVIEW_CODES.includes(lang.code)
+  );
 
   return (
     <div ref={shellRef} className="inl-page">
@@ -173,13 +290,13 @@ export default function LandingPage({
         <section id="languages" className="inl-section" aria-label="23 Indian languages">
           <h2>Built for 23 Indian languages</h2>
           <p className="inl-section-sub">
-            Read, translate, and study across all 23 Indian languages—including every scheduled
-            Indic script—with Bulbul voice narration available on 11 voice-enabled languages.
+            Click any of the 23 languages below to preview its script. Bulbul voice narration is
+            available on the 11 voice-enabled languages.
           </p>
           <div className="inl-preview-box">
-            <div className="inl-lang-pills" role="tablist" aria-label="Preview language">
-              {LANGUAGE_PREVIEWS.map((lang) => {
-                const selected = activeLang.code === lang.code;
+            <div className="inl-lang-pills" role="tablist" aria-label="Quick preview language">
+              {quickTabs.map((lang) => {
+                const selected = selectedLang.code === lang.code;
                 return (
                   <button
                     key={lang.code}
@@ -187,22 +304,39 @@ export default function LandingPage({
                     role="tab"
                     aria-selected={selected}
                     className={`inl-lang-pill ${selected ? "is-active" : ""}`}
-                    onClick={() => setActiveLang(lang)}
+                    onClick={() => setSelectedLang(lang)}
                   >
-                    {lang.label}
+                    {lang.name}
                   </button>
                 );
               })}
             </div>
-            <p className="inl-subtitle" style={{ margin: "0 0 18px" }} lang={activeLang.code}>
-              {activeLang.sample}
+
+            <div className="inl-preview-meta">
+              <strong>{selectedLang.name}</strong>
+              <span> · </span>
+              <span>{selectedLang.voice ? "Bulbul voice enabled" : "Text & translation"}</span>
+            </div>
+
+            <p className="inl-subtitle" style={{ margin: "6px 0 18px" }} lang={selectedLang.code}>
+              {selectedLang.sample}
             </p>
+
             <div className="inl-lang-pills" aria-label="All 23 supported languages">
-              {INDIAN_LANGUAGES_23.map((langName) => (
-                <span key={langName} className="inl-lang-pill">
-                  {langName}
-                </span>
-              ))}
+              {INDIAN_LANGUAGES_23.map((lang) => {
+                const selected = selectedLang.code === lang.code;
+                return (
+                  <button
+                    key={lang.code}
+                    type="button"
+                    aria-pressed={selected}
+                    className={`inl-lang-pill ${selected ? "is-active" : ""}`}
+                    onClick={() => setSelectedLang(lang)}
+                  >
+                    {lang.name}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </section>
