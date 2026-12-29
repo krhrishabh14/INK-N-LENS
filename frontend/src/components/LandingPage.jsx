@@ -185,7 +185,7 @@ const INDIAN_LANGUAGES_23 = [
   },
 ];
 
-const QUICK_PREVIEW_CODES = ["en-IN", "hi-IN", "bn", "ta-IN"];
+const QUICK_PREVIEW_CODES = ["bn", "en-IN", "hi-IN", "ta-IN"];
 
 function ThemeIcon({ theme }) {
   if (theme === "dark") {
@@ -239,6 +239,7 @@ export default function LandingPage({
   const quickTabs = INDIAN_LANGUAGES_23.filter((lang) =>
     QUICK_PREVIEW_CODES.includes(lang.code)
   );
+  const isQuickTabSelected = quickTabs.some((lang) => lang.code === selectedLang.code);
 
   return (
     <div ref={shellRef} className="inl-page" data-theme={theme}>
@@ -348,6 +349,17 @@ export default function LandingPage({
                   </button>
                 );
               })}
+              {!isQuickTabSelected && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  className="inl-lang-pill is-active"
+                  onClick={() => setSelectedLang(selectedLang)}
+                >
+                  {selectedLang.name}
+                </button>
+              )}
             </div>
 
             <div className="inl-preview-meta">
