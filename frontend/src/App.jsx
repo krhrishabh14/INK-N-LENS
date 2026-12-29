@@ -879,10 +879,12 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
     });
   }, []);
 
-  const activeName = useMemo(
-    () => (view === "plans" ? "Upgrade plans" : TOOLS.find(([id]) => id === view)?.[1] || "Story desk"),
-    [view]
-  );
+  const activeName = useMemo(() => {
+    if (view === "home") return "Home";
+    if (view === "desk") return "Story desk";
+    if (view === "plans") return "Upgrade plans";
+    return TOOLS.find(([id]) => id === view)?.[1] || "Home";
+  }, [view]);
 
   const statusLabel =
     health.state === "ok"
@@ -937,7 +939,31 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
           </div>
         </div>
 
-        <header className="hero" hidden={view !== "home"}>
+        {view === "home" && (
+          <section className="sheet sarvam-catalog" aria-label="Build with Sarvam — All Products">
+            <div className="panel-head">
+              <div>
+                <h2>Build with Sarvam</h2>
+                <p className="note">Every project needs at least one Sarvam AI product. Mix a few for more points.</p>
+              </div>
+            </div>
+            <div className="sarvam-catalog-grid">
+              {SARVAM_ALL_PRODUCTS.map((item) => (
+                <button
+                  type="button"
+                  className={`sarvam-catalog-item ${view === item.id ? "is-active" : ""}`}
+                  key={item.id}
+                  onClick={() => selectView(item.id)}
+                >
+                  <strong>{item.name}</strong>
+                  <p className="note">{item.detail}</p>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <header className="hero" hidden={view !== "desk"}>
           <Scene3D />
           <h1>Ink <em>n</em> Lens</h1>
           <p className="tagline">Read any story in <RotatingWord /></p>
@@ -946,7 +972,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
           </p>
         </header>
 
-        <section className="sheet desk-left" hidden={view !== "home"}>
+        <section className="sheet desk-left" hidden={view !== "desk"}>
           <SlidingTabs
             idPrefix="reader-mode"
             items={[
@@ -1038,26 +1064,6 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
             );
           })}
         </div>
-
-        <section className="sheet sarvam-catalog" aria-label="Build with Sarvam — All Products">
-          <div className="panel-head">
-            <div>
-              <h3>Build with Sarvam — All Products</h3>
-              <p className="note">Every project needs at least one Sarvam AI product. Mix a few for more points.</p>
-            </div>
-          </div>
-          <div className="sarvam-catalog-grid">
-            {SARVAM_ALL_PRODUCTS.map((item) => (
-              <div
-                className={`sarvam-catalog-item ${view === item.id ? "is-active" : ""}`}
-                key={item.id}
-              >
-                <strong>{item.name}</strong>
-                <p className="note">{item.detail}</p>
-              </div>
-            ))}
-          </div>
-        </section>
 
         <footer>
           <span>Made with Sarvam AI</span>
