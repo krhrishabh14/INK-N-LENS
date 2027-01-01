@@ -14,13 +14,9 @@ const base = (props = {}) => ({
 });
 
 export const BrandMark = ({ size = 40 }) => (
-  <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true" className="brand-svg">
-    <circle cx="19" cy="19" r="13.5" className="lens-fill" />
-    <circle cx="19" cy="19" r="13.5" stroke="currentColor" strokeWidth="2" />
-    <path d="M29 29l11 11" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-    <path d="M16 29 23.5 8l8 17-15.5 4Z" fill="var(--warm)" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-    <path d="m23.5 9-.5 13m.5-13 4.1 9.2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-    <circle cx="23" cy="24" r="1.15" fill="currentColor" />
+  <svg width={size} height={size} viewBox="18 18 185.32 185.32" aria-hidden="true" className="brand-svg">
+    <path fill="currentColor" fillRule="evenodd" d="M164 94C164 101.86 162.7 109.42 160.31 116.47L139.95 96.11C139.98 95.41 140 94.71 140 94C140 68.59 119.41 48 94 48C68.59 48 48 68.59 48 94C48 119.41 68.59 140 94 140C94.71 140 95.41 139.98 96.11 139.95L116.47 160.31C109.42 162.7 101.86 164 94 164C55.34 164 24 132.66 24 94C24 55.34 55.34 24 94 24C132.66 24 164 55.34 164 94Z" />
+    <path fill="var(--logo-accent)" fillRule="evenodd" d="M105.31 91.17 130.77 113.8 154.81 120.87C173.25 141.95 184.95 169.78 197.32 194.64L157.35 154.66C157.76 153.86 157.98 152.95 157.98 151.98C157.98 148.67 155.3 145.98 151.98 145.98C148.67 145.98 145.98 148.67 145.98 151.98C145.98 155.3 148.67 157.98 151.98 157.98C152.95 157.98 153.86 157.76 154.66 157.35L194.64 197.32C169.78 184.95 141.95 173.25 120.87 154.81L113.8 130.77L91.17 105.31Z" />
   </svg>
 );
 

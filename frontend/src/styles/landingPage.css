@@ -11,6 +11,7 @@
   --text-primary: #f3f4f6;
   --text-muted: #9ca3af;
   --header-bg: rgba(11, 13, 17, 0.82);
+  --logo-accent: #f0605a;
   --accent: #a5b4fc;
   --accent-ink: #0e1014;
   --badge-bg: rgba(165, 180, 252, 0.14);
@@ -42,6 +43,7 @@
   --text-primary: #0f172a;
   --text-muted: #475569;
   --header-bg: rgba(246, 247, 249, 0.86);
+  --logo-accent: #cf2e2e;
   --accent: #4f46e5;
   --accent-ink: #ffffff;
   --badge-bg: rgba(79, 70, 229, 0.1);
@@ -84,17 +86,8 @@
   color: inherit;
 }
 
-.inl-logo {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  display: grid;
-  place-items: center;
-  font-weight: 700;
-  font-size: 14px;
-  flex-shrink: 0;
+.inl-brand .brand-svg {
+  color: var(--text-primary);
 }
 
 .inl-brand-title {
