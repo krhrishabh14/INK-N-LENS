@@ -19,6 +19,20 @@
       rel="stylesheet"
     />
     <script>
+      // Android 10 phones with an old WebView lack this, and lazy-loaded sections need it.
+      if (!Promise.allSettled) {
+        Promise.allSettled = (items) =>
+          Promise.all(
+            Array.from(items, (item) =>
+              Promise.resolve(item).then(
+                (value) => ({ status: "fulfilled", value }),
+                (reason) => ({ status: "rejected", reason })
+              )
+            )
+          );
+      }
+    </script>
+    <script>
       try {
         const saved = localStorage.getItem("ink-n-lens-theme");
         const meta = document.querySelector('meta[name="theme-color"]');
