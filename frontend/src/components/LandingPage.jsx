@@ -4,6 +4,13 @@ import { BrandMark } from "../icons.jsx";
 import { useCursorSpotlight } from "../hooks/useCursorSpotlight";
 import "../styles/landingPage.css";
 
+const APK_URL =
+  "https://github.com/krhrishabh14/INK-N-LENS/releases/latest/download/ink-n-lens.apk";
+
+// The Android app shows this page too, where a link to download the app makes no sense.
+const IN_ANDROID_APP =
+  typeof navigator !== "undefined" && navigator.userAgent.includes("InkNLensAndroid");
+
 const WORKFLOW_STEPS = [
   {
     step: "01",
@@ -299,6 +306,11 @@ export default function LandingPage({
             <a href="#tools" className="inl-btn-secondary-lg">
               Explore all 11 Sarvam tools
             </a>
+            {!IN_ANDROID_APP && (
+              <a href={APK_URL} className="inl-btn-secondary-lg">
+                Download for Android
+              </a>
+            )}
           </div>
         </section>
 
